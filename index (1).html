@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#176b3d"><title>SST Conecta | Gestão de SST</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="stylesheet" href="styles.css"><script src="seed.js" defer></script><script src="normas.js" defer></script><script src="app.js" defer></script></head>
+<body><div id="offline-banner" class="offline-banner" role="status" hidden>Sem internet · registros compartilhados indisponíveis.</div>
+<section id="intro" class="intro-screen" hidden aria-label="Abertura animada SST Conecta">
+  <div class="intro-atmosphere" aria-hidden="true">
+    <div class="intro-orbit orbit-one"></div><div class="intro-orbit orbit-two"></div>
+    <i class="intro-particle p1"></i><i class="intro-particle p2"></i><i class="intro-particle p3"></i><i class="intro-particle p4"></i><i class="intro-particle p5"></i><i class="intro-particle p6"></i><i class="intro-particle p7"></i><i class="intro-particle p8"></i>
+  </div>
+  <div class="intro-stage">
+    <div class="intro-visual" role="img" aria-label="Mascote cartoon 3D de um técnico de segurança caminhando, ajeitando o capacete e cumprimentando">
+      <div class="intro-portal" aria-hidden="true"></div><div class="intro-platform" aria-hidden="true"></div>
+      <div class="intro-sprite-track" aria-hidden="true"><div class="intro-pose intro-walk"></div><div class="intro-pose intro-adjust"></div><div class="intro-pose intro-wave"></div></div>
+      <div class="intro-token token-prevent" aria-hidden="true"><span>✚</span><b>Prevenção</b></div>
+      <div class="intro-token token-people" aria-hidden="true"><span>♡</span><b>Bem-estar</b></div>
+      <div class="intro-token token-tech" aria-hidden="true"><span>▦</span><b>Tecnologia</b></div>
+    </div>
+    <div class="intro-copy">
+      <div class="intro-logo"><span class="intro-logo-shield" aria-hidden="true">✚</span><h1>SST <strong>Conecta</strong></h1></div>
+      <p>Conectando pessoas, tecnologia e prevenção.</p>
+    </div>
+  </div>
+  <div class="intro-bottom"><button id="intro-sound" class="intro-control" type="button" aria-pressed="false">♪ Ativar som</button><div class="intro-progress" aria-hidden="true"><i></i></div><button id="skip-intro" class="intro-control intro-skip" type="button">Pular abertura <span aria-hidden="true">→</span></button></div>
+</section>
+<div id="login" class="login-screen" hidden><div class="login-card"><div class="brand-logo">✚</div><h1>SST Conecta</h1><p>Segurança e Saúde no Trabalho</p><form id="login-form"><label>Nome de apresentação<input name="name" required maxlength="40" placeholder="Ex.: Rony" value="Visitante"></label><label>Perfil de demonstração<select name="role"><option>Profissional de SST</option><option>RH</option><option>Colaborador</option></select></label><button class="primary full">Entrar na demonstração</button></form><button id="voice-login" type="button" class="secondary full voice-control" aria-pressed="false">🔈 Narração: desligada</button><button id="install-login" type="button" class="secondary full install-login" hidden>Instalar aplicativo</button><small>Não é uma autenticação real. Use apenas informações fictícias. Não utilize senhas ou dados pessoais.</small></div></div>
+<div id="app" class="app" hidden><a href="#content" class="skip-main">Pular para o conteúdo</a>
+<aside class="sidebar"><div class="brand"><div class="brand-logo">✚</div><div><strong>SST Conecta</strong><span>Gestão de Segurança</span></div></div><div class="side-label">GERENCIAMENTO</div><nav id="menu" aria-label="Menu principal"></nav><button class="side-link" id="install-sidebar" type="button" hidden>↓ Instalar aplicativo</button><div class="side-bottom"><div class="demo-tag"><i></i> Ambiente de demonstração</div><span id="sync-state" class="sync-state">Aguardando acesso</span><button id="sync-now" class="side-link" type="button" hidden>↻ Atualizar agora</button><button id="logout" class="side-link">↪ Sair / trocar perfil</button></div></aside>
+<main>
+<header><div class="crumb"><button class="icon-button mobile-only" id="toggle-menu" aria-label="Abrir menu">☰</button> SST Conecta <span> / </span><strong id="breadcrumb">Visão geral</strong></div><div class="user-menu"><button id="voice-header" type="button" class="secondary voice-control" aria-pressed="false">🔈 Narração: desligada</button><button id="notifications" class="icon-button notify-button" aria-label="Notificações">🔔<b id="notification-count">0</b></button><div id="avatar" class="avatar">V</div><div class="user-label"><strong id="user-name">Visitante</strong><small id="user-role">Profissional de SST</small></div></div></header>
+<div class="content" id="content" tabindex="-1"></div>
+<footer>Protótipo acadêmico · Dados fictícios · Armazenamento neste navegador</footer>
+</main><button id="mobile-overlay" class="mobile-overlay" type="button" aria-label="Fechar menu" hidden></button><nav id="mobile-nav" class="mobile-nav" aria-label="Atalhos de navegação"></nav></div>
+<dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-head"><h2 id="dialog-title"></h2><button class="icon-button" id="close-dialog" aria-label="Fechar">×</button></div><div id="dialog-body"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div><section id="undo-banner" class="undo-banner" aria-label="Desfazer alterações recentes" hidden></section>
+<button id="chat-launch" class="chat-launch" hidden aria-label="Abrir SST Assistente"><span class="avatar-mascot launch-mascot" aria-hidden="true"></span> <span class="chat-launch-name">SST Assistente</span></button>
+<section id="chat" class="chat-panel" hidden aria-label="SST Assistente"><div class="chat-head"><div class="chat-mark avatar-mascot" role="img" aria-label="Mascote cartoon de técnico em SST"></div><div class="chat-identity"><strong>SST Assistente</strong><span>Técnico virtual de SST</span><small id="chat-mode">Biblioteca de NRs</small></div><button id="close-chat" aria-label="Fechar chat">×</button></div><div class="chat-settings"><button id="voice-chat" type="button" aria-pressed="false">🔈 Narração: desligada</button><button id="chat-stop-voice" type="button" hidden>Parar leitura</button><button id="chat-clear">Limpar histórico</button><button id="chat-toggle-ai">Configurar IA</button></div><div id="chat-messages" role="log" aria-live="polite"></div><div id="chat-suggestions" class="suggestions"><button data-q="O que é a NR-1?">NR-1 · GRO e PGR</button><button data-q="Qual NR fala sobre EPI?">NR-6 · EPI</button><button data-q="Qual NR fala de ergonomia?">NR-17 · Ergonomia</button></div><form id="chat-form"><input name="question" maxlength="600" required placeholder="Digite uma dúvida sobre as NRs..." aria-label="Pergunta sobre NRs"><button class="primary" aria-label="Enviar">➤</button></form><div class="chat-warning">Assistente educacional, não é um profissional humano. Confirme a norma vigente. Não envie dados de colaboradores.</div></section>
+</body></html>

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {executiveHandler} from './server/executive.mjs';
+import {empty} from './server/state.mjs';
+const env={SST_CODE_CEO:'123',SST_CODE_SST:'789',SST_CODE_RH:'456',OPENAI_API_KEY:'mock'};
+const data=empty(); data.risks.push({id:'secret-id',description:'SECRET_TEXT',sector:'Produção',status:'Aberto',priority:'Alta',date:'19/12/2026'}); data.confidential.push({id:'secret-conf',description:'CONF_SECRET',status:'Recebido',category:'Outro'});
+data.epis.push({id:'epi',type:'Entrada',quantity:15,date:'19/12/2026'});data.trainings.push({id:'cap',type:'DDS',date:'19/12/2026'});
+let payload,calls=0;
+const handler=executiveHandler(()=>({async getWithMetadata(){return{data}}}),env,async(u,o)=>{calls++;payload=JSON.parse(o.body);return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Síntese executiva de teste'}]}]}))});
+const go=async(role,code,ip='local')=>handler(new Request('https://demo.vercel.app/api/executivo',{method:'POST',body:JSON.stringify({role,code,metrics:{total:99}})}),{ip});
+assert.equal((await go('RH',env.SST_CODE_RH)).status,403);assert.equal((await go('Colaborador','')).status,403);assert.equal((await go('CEO',env.SST_CODE_SST)).status,401);assert.equal(calls,0);
+const r=await go('CEO',env.SST_CODE_CEO);assert.equal(r.status,200); const body=await r.json();assert.equal(body.metrics.total,1);assert.equal(body.metrics.channel.total,1);assert.equal(body.answer,'Síntese executiva de teste');
+const strategy=JSON.parse(payload.input);assert.equal(strategy.total,1);assert.equal(strategy.scope,'strategic');assert(!('epis' in strategy));assert(!('trainings' in strategy));assert(!strategy.totals.some(([l])=>l==='Mov. EPIs'||l==='Capacitações'));assert.equal(payload.store,false);assert(!payload.input.includes('SECRET'));assert(!payload.input.includes('secret-id'));assert(!payload.input.includes('secret-conf'));
+assert.equal((await go('Profissional de SST',env.SST_CODE_SST,'two')).status,200);const technique=JSON.parse(payload.input);assert.equal(technique.scope,'technical');assert.equal(technique.total,3);assert.equal(technique.epis[0][1],15);assert.equal(technique.trainings[1][1],1);
+console.log('OK: IA executiva exclusiva CEO/SST, métricas do servidor, nenhum relato bruto e API simulada.');

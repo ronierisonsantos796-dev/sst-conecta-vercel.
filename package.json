@@ -1,0 +1,14 @@
+{
+  "name": "sst-conecta-vercel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node test-vercel.mjs && node test-state.mjs && node test-executive.mjs && node test-ai.mjs && node test-undo.mjs && node test-revisions.mjs && node test-participation.mjs && node test-intro.cjs && node test-pwa.cjs && node test-ui.cjs",
+    "pretest": "node build.cjs"
+  }
+}
