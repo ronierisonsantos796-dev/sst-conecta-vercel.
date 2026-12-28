@@ -22,7 +22,7 @@
         },
         {
           "key": "Permissions-Policy",
-          "value": "camera=(self), microphone=()"
+          "value": "camera=(self), microphone=(self)"
         },
         {
           "key": "X-Frame-Options",
@@ -30,7 +30,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-0Ju88gbTKqh3tFxarVxfBvZAdgA5Q8KwyKygrIZqp5M=' 'sha256-zdK2ZWj4+mY2q4qRPndtDu0yXZWWJALrJQwJNimcd8c='; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
+          "value": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-0Ju88gbTKqh3tFxarVxfBvZAdgA5Q8KwyKygrIZqp5M=' 'sha256-gMt3BUIhBtYeDuvFP7+UlN3dY/e2khuPO8IFL75foOc='; connect-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
         }
       ]
     },
@@ -71,6 +71,37 @@
         {
           "key": "Cache-Control",
           "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/release.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/apresentacao/sst-conecta.mp4",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "video/mp4"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/apresentacao/legendas.vtt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/vtt; charset=utf-8"
         }
       ]
     }
