@@ -1,5 +1,5 @@
 {
-  "release": "institucional-trilha-corporativa-2026-12-27",
+  "release": "presenca-concorrente-2026-12-27",
   "mediaRevision": "cd55aa314c3e",
   "embeddedVideo": true,
   "features": [
@@ -10,7 +10,10 @@
     "primeiros-socorros",
     "notificacoes-chat",
     "sem-gestao-epis",
-    "trilha-instrumental"
+    "trilha-instrumental",
+    "sessao-identidade",
+    "presenca-por-navegador",
+    "presenca-atomica"
   ],
   "videoBytes": 4062122
 }

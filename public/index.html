@@ -1952,7 +1952,7 @@ module.exports = QRCode;
 
 }};const cache={};function req(id){if(cache[id])return cache[id].exports;const m={exports:{}};cache[id]=m;modules[id](m,m.exports,req);return m.exports;}return req("./index");})();
 
-// Autorização por código de perfil no servidor. Códigos nunca persistem no navegador.
+// Autorização por PIN no servidor. Só a sessão assinada e temporária (não o PIN) é mantida na aba.
 let sharedMode=false,sharedCode='',sharedBusy=false,sharedTimer=null,sharedError='',sharedRevision='';
 function emptyData(){return {...Object.fromEntries(GROUPS.map(g=>[g,[]])),history:[]}}
 function normalizeData(v){return {...Object.fromEntries([...GROUPS,'history'].map(g=>[g,Array.isArray(v?.[g])?v[g]:[]])),...(v?.metrics?{metrics:v.metrics}:{}),...(Array.isArray(v?.followups)?{followups:v.followups}:{})}}
@@ -2001,6 +2001,33 @@ function requestedSector(){try{const s=new URLSearchParams(location.search).get(
 const LOCAL_PINS=Object.freeze({'CEO':'123','RH':'456','Profissional de SST':'789'});
 const LOGIN_ROLES=Object.freeze(['CEO','RH','Profissional de SST','Colaborador']);
 function localAuthorized(role,code){return LOGIN_ROLES.includes(role)&&(role==='Colaborador'||(Object.hasOwn(LOCAL_PINS,role)&&String(code)===LOCAL_PINS[role]))}
+const PROFILE_PREF='sstConectaLastProfile_v1',SESSION_KEY='sstConectaSession_v1';
+const sessionTokenOK=x=>typeof x==='string'&&/^s1\.\d{13}\.[a-f0-9]{48}\.[a-f0-9]{64}$/.test(x);
+function profileValid(p){return p&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=40&&LOGIN_ROLES.includes(p.role)&&['local','shared'].includes(p.mode)}
+function readLoginSession(){try{const s=JSON.parse(sessionStorage.getItem(SESSION_KEY));return profileValid(s)&&s.mode==='shared'&&(s.role==='Colaborador'||sessionTokenOK(s.session))?s:null}catch{return null}}
+function clearLoginSession(){try{sessionStorage.removeItem(SESSION_KEY)}catch{}}
+function rememberLoginProfile(name,role,mode){try{localStorage.setItem(PROFILE_PREF,JSON.stringify({name,role,mode}))}catch{}}
+function prefillLastProfile(){const p=load(PROFILE_PREF,null);if(!profileValid(p)||requestedSector())return;const f=$('#login-form');f.querySelector('[name=name]').value=p.name;f.querySelector('[name=role]').value=p.role;f.querySelector('[name=mode]').value=p.mode}
+function rememberActiveSession(){
+ if(!user||!sharedMode||user.role!=='Colaborador'&&!sessionTokenOK(sharedCode))return;
+ try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({name:user.name,role:user.role,mode:'shared',session:user.role==='Colaborador'?'':sharedCode,page,thread:page==='direct'&&isSST()?dmSelected:''}))}catch{}
+}
+async function restoreLoginSession(){
+ const s=readLoginSession();if(!s||requestedSector())return false;
+ const f=$('#login-form'),b=f.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='Restaurando sua sessão…';
+ try{
+  sharedRevision='';sharedMode=true;sharedCode=s.session||'';user={name:s.name,role:s.role};
+  data=await sharedRequest('read');
+  setProfile({name:s.name,role:s.role});beginSync();
+  if(s.page==='direct'&&isSST()&&typeof s.thread==='string')dmSelected=s.thread;
+  if(allowed(s.page))go(s.page);
+  rememberActiveSession();$('#login-error').textContent='';return true;
+ }catch(e){
+  user=null;sharedCode='';sharedMode=false;stopSync();clearLoginSession();
+  prefillLastProfile();updateLoginMode();$('#login-error').textContent='Não foi possível restaurar a sessão. Entre novamente com o mesmo nome e PIN.';
+  return false;
+ }finally{b.disabled=false}
+}
 function updateLoginMode(){
  const form=$('#login-form'),mode=form.querySelector('[name=mode]'),role=form.querySelector('[name=role]'),code=form.querySelector('[name=access]'),wrap=$('#access-wrap'),online=mode.value==='shared',required=Object.hasOwn(LOCAL_PINS,role.value);
  wrap.hidden=!required;code.required=required;code.value='';
@@ -2012,17 +2039,17 @@ function updateLoginMode(){
 }
 async function enterLogin(e){
  e.preventDefault();
- const form=e.target,f=new FormData(form),name=String(f.get('name')||'Visitante').trim()||'Visitante',role=String(f.get('role')),mode=f.get('mode'),code=String(f.get('access')||''),b=form.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='';
+ const form=e.target,f=new FormData(form),name=String(f.get('name')||'Visitante').trim().slice(0,40)||'Visitante',role=String(f.get('role')),mode=f.get('mode'),code=String(f.get('access')||''),b=form.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='';
  try{
    if(!LOGIN_ROLES.includes(role)||!['local','shared'].includes(mode))throw Error('Selecione um perfil e modo válidos.');
    if(mode==='shared'){
      if(role!=='Colaborador'&&!/^[0-9]{3}$/.test(code))throw Error('Informe o PIN de 3 dígitos do perfil.');
-     sharedRevision='';sharedMode=true;sharedCode=role==='Colaborador'?'':code;user={name,role};data=await sharedRequest('read');
+     sharedRevision='';sharedMode=true;sharedCode=role==='Colaborador'?'':code;user={name,role};const response=await sharedCall('read',{requestSession:true});sharedRevision=response.revision||'';data=normalizeData(response.data);if(sessionTokenOK(response.session))sharedCode=response.session;
    }else{
      if(!localAuthorized(role,code))throw Error('Chave incorreta para este perfil. Verifique a chave de acesso.');
      sharedMode=false;sharedCode='';data=normalizeData(load(KEY,emptyData()));
    }
-   form.querySelector('[name=access]').value='';setProfile({name,role});beginSync();restoreSharedChat();
+   form.querySelector('[name=access]').value='';setProfile({name,role});rememberLoginProfile(name,role,mode);rememberActiveSession();beginSync();restoreSharedChat();
    const s=requestedSector();if(s&&['Colaborador','Profissional de SST'].includes(role))openForm('risks',{sector:s});
  }catch(err){
    user=null;stopSync();sharedMode=false;sharedCode='';form.querySelector('[name=access]').value='';
@@ -2052,7 +2079,7 @@ async function persist(mutator,track=true){
  try{mutator();const delta=localDelta(before,data);localStorage.setItem(KEY,JSON.stringify(data));if(track&&delta.length)rememberLocalRevision(delta);return true}
  catch(e){data=before;notify(e.message||'Não foi possível guardar os dados. Libere espaço ou use uma fotografia menor.');return false}
 }
-function setProfile(u){stopVoiceCalls();faMounted=false;stopDirectChat();stopFollowups();stopSocial();stopPresentation();stopNarration();resetParticipation();stopCamera();if(user&&u&&user.role!==u.role)clearUndoReceipts();user=u;gameState=null;executiveResult=null;executiveError='';$('#chat').hidden=true;if(u){if(!sharedMode){data=normalizeData(load(KEY,emptyData()));if(isCEO())data={...emptyData(),confidential:data.confidential,metrics:reportMetrics(data,new Date(),'strategic')}}if(sharedMode)chatHistory=[];aiEnabled=sharedMode&&u.role!=='Colaborador';aiCode=aiEnabled?sharedCode:'';$('#app').hidden=false;$('#chat-launch').hidden=isCEO();$('#user-name').textContent=u.name;$('#user-role').textContent=u.role;$('#avatar').textContent=u.name.slice(0,1).toUpperCase();go(isCEO()?'reports':'dashboard');$('#login').hidden=true;$('#sync-state').textContent=sharedMode?'Sincronizado · dados compartilhados':'Dados locais · apenas neste navegador';renderUndoNotice();startSocial();startFollowups();startVoiceCalls()}else{clearUndoReceipts();setMobileMenu(false);stopSync();sharedMode=false;sharedCode='';data=normalizeData(load(KEY,emptyData()));$('#app').hidden=true;$('#login').hidden=false;$('#chat').hidden=true;$('#chat-launch').hidden=true;aiCode='';aiEnabled=false;$('#login-form').querySelector('[name=access]').value='';updateLoginMode();speakNavigation('Tela de acesso do SST Conecta.')}}
+function setProfile(u){stopVoiceCalls();faMounted=false;stopDirectChat();stopFollowups();stopSocial();stopPresentation();stopNarration();resetParticipation();stopCamera();if(user&&u&&user.role!==u.role)clearUndoReceipts();user=u;gameState=null;executiveResult=null;executiveError='';$('#chat').hidden=true;if(u){if(!sharedMode){data=normalizeData(load(KEY,emptyData()));if(isCEO())data={...emptyData(),confidential:data.confidential,metrics:reportMetrics(data,new Date(),'strategic')}}if(sharedMode)chatHistory=[];aiEnabled=sharedMode&&u.role!=='Colaborador';aiCode=aiEnabled?sharedCode:'';$('#app').hidden=false;$('#chat-launch').hidden=isCEO();$('#user-name').textContent=u.name;$('#user-role').textContent=u.role;$('#avatar').textContent=u.name.slice(0,1).toUpperCase();go(isCEO()?'reports':'dashboard');$('#login').hidden=true;$('#sync-state').textContent=sharedMode?'Sincronizado · dados compartilhados':'Dados locais · apenas neste navegador';renderUndoNotice();startSocial();startFollowups();startVoiceCalls()}else{clearLoginSession();clearUndoReceipts();setMobileMenu(false);stopSync();sharedMode=false;sharedCode='';data=normalizeData(load(KEY,emptyData()));$('#app').hidden=true;$('#login').hidden=false;$('#chat').hidden=true;$('#chat-launch').hidden=true;aiCode='';aiEnabled=false;$('#login-form').querySelector('[name=access]').value='';updateLoginMode();speakNavigation('Tela de acesso do SST Conecta.')}}
 $('#login-form').addEventListener('submit',enterLogin);
 $('#logout').onclick=()=>{if(sharedBusy||aiBusy||executiveBusy||undoBusy||partBusy||socialSending||followWriteBusy||pushBusy||dmSending){notify('Aguarde o processamento atual.');return}setProfile(null)};
 let mobileMenuOpen=false;
@@ -2076,7 +2103,7 @@ function renderMobileNav(){
  $('#mobile-nav').innerHTML=items.join('')+'<button type="button" id="mobile-menu-button" aria-expanded="false"><span aria-hidden="true">☰</span><small>Menu</small></button>';
  $('#mobile-menu-button').onclick=()=>setMobileMenu(!mobileMenuOpen);setMobileMenu(false);
 }
-function go(p){if(!allowed(p))p=isCEO()?'reports':'dashboard';if(p!=='presentation')stopPresentation();if(p!=='social')socialMounted=false;if(p!=='direct')leaveDirectPage();if(p!=='firstaid'){faMounted=false;stopNarration('firstaid')}if(p==='calls')stopNarration();if(p==='social'||p==='direct'||p==='calls'||p==='firstaid'){ $('#chat').hidden=true;stopNarration('chat'); }$('#chat-launch').hidden=isCEO()||p==='social'||p==='direct'||p==='calls'||p==='firstaid'||!$('#chat').hidden;page=p;search='';filter='';setMobileMenu(false);render();$('#content').focus({preventScroll:true});window.scrollTo(0,0);announcePage();enterParticipationPage();enterSocialPage();if(p==='followups')refreshFollowups();enterDirectPage()}
+function go(p){if(!allowed(p))p=isCEO()?'reports':'dashboard';if(p!=='presentation')stopPresentation();if(p!=='social')socialMounted=false;if(p!=='direct')leaveDirectPage();if(p!=='firstaid'){faMounted=false;stopNarration('firstaid')}if(p==='calls')stopNarration();if(p==='social'||p==='direct'||p==='calls'||p==='firstaid'){ $('#chat').hidden=true;stopNarration('chat'); }$('#chat-launch').hidden=isCEO()||p==='social'||p==='direct'||p==='calls'||p==='firstaid'||!$('#chat').hidden;page=p;search='';filter='';setMobileMenu(false);render();$('#content').focus({preventScroll:true});window.scrollTo(0,0);announcePage();enterParticipationPage();enterSocialPage();if(p==='followups')refreshFollowups();enterDirectPage();rememberActiveSession()}
 function nav(){const label=n=>n[0]==='direct'&&isSST()?'Conversas com SST':n[0]==='reports'?(isCEO()?'Relatório estratégico':'Relatório técnico'):n[2]; $('#menu').innerHTML=navs.filter(n=>allowed(n[0])).map(n=>'<button class="nav-btn '+(page===n[0]?'active':'')+'" data-go="'+n[0]+'" '+(page===n[0]?'aria-current="page"':'')+'><span class="ico" aria-hidden="true">'+n[1]+'</span>'+label(n)+'</button>').join('');$('#breadcrumb').textContent=label(navs.find(n=>n[0]===page)||['','','']);updateNotificationBell();renderMobileNav() }
 function pill(x){const green=['Concluído','Conforme','Baixa','Bem','Adequado'],amber=['Aberto','Média','Regular','Atenção'],red=['Alta','Não conforme','Prioritário','Precisa de atenção','Atrasada'];return '<span class="pill '+(green.includes(x)?'green':amber.includes(x)?'amber':red.includes(x)?'red':x==='Em andamento'?'blue':'')+'">'+esc(x||'—')+'</span>'}
 const button=(txt,cmd,attrs='',kind='primary')=>'<button type="button" class="'+kind+'" data-cmd="'+cmd+'" '+attrs+'>'+txt+'</button>';
@@ -3040,6 +3067,11 @@ function socialAvatarMarkup(avatar,name,klass='social-avatar'){
  const id=socialAvatarOK(avatar)?avatar:'initial';
  return '<span class="'+klass+'" aria-hidden="true">'+(id==='initial'?esc(socialName(name).slice(0,1).toLocaleUpperCase('pt-BR')):'<img src="'+SOCIAL_AVATAR_DATA[id]+'" data-avatar-id="'+id+'" alt="" width="80" height="80">')+'</span>';
 }
+// Identificador estável deste navegador (compartilhado por abas) e da aba
+// (conservado em F5). Não é uma conta nem um identificador de pessoas reais.
+function presenceIdentity(key,storage){try{const saved=storage.getItem(key);if(/^[a-f0-9]{64}$/.test(saved||''))return saved;const fresh=makeUndoToken();storage.setItem(key,fresh);return fresh}catch{return makeUndoToken()}}
+let browserPresenceToken='';
+function browserPresence(){try{const saved=localStorage.getItem('sstConectaBrowserPresence_v1');if(/^[a-f0-9]{64}$/.test(saved||''))return browserPresenceToken=saved}catch{}return browserPresenceToken||(browserPresenceToken=presenceIdentity('sstConectaBrowserPresence_v1',localStorage))}
 function getSocialIdentity(){
  if(!user)return null;if(socialIdentity)return socialIdentity;
  const key='sstConectaSocial_'+encodeURIComponent(user.role+'|'+user.name.trim().toLocaleLowerCase('pt-BR'));
@@ -3055,7 +3087,7 @@ function updateSocialHeader(){
   const txt=!sharedMode?'Modo local':socialOnline===null?'Online: —':socialOnline+' online';
   if(status.textContent!==txt)status.textContent=txt;
   status.classList?.toggle('connected',sharedMode&&socialOnline!==null);
-  status.setAttribute?.('title',!sharedMode?'Não há comunicação entre dispositivos no modo local.':socialOnline===null?'Contagem ainda não confirmada pelo servidor.':'Sessões ativas nos últimos 2 minutos (contagem aproximada).');
+  status.setAttribute?.('title',!sharedMode?'Não há comunicação entre dispositivos no modo local.':socialOnline===null?'Contagem ainda não confirmada pelo servidor.':'Navegadores ativos nos últimos 2 minutos (contagem aproximada).');
  }
 }
 function chooseSocialAvatar(id){
@@ -3078,7 +3110,7 @@ function openSocialProfile(){
 }
 async function socialCall(op,extra={}){
  const identity=getSocialIdentity();
- const res=await fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({operation:op,role:user.role,code:sharedCode,presenceToken:socialPresenceToken,actorToken:identity.token,...extra}),signal:AbortSignal.timeout(15000)});
+ const res=await fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({operation:op,role:user.role,code:sharedCode,presenceToken:socialPresenceToken,deviceToken:browserPresence(),actorToken:identity.token,...extra}),signal:AbortSignal.timeout(15000)});
  let j;try{j=await res.json()}catch{throw Error('Chat online ainda não disponível. Publique os arquivos atualizados na Vercel.')}
  if(!res.ok)throw Object.assign(Error(j?.error||'Comunicação temporariamente indisponível.'),{status:res.status});
  if(j?.apiVersion!==1)throw Error('Servidor de comunicação incompatível. Atualize a Vercel.');
@@ -3087,12 +3119,12 @@ async function socialCall(op,extra={}){
 function stopSocial(){
  // Encerramento é best effort; se a rede cair, a sessão expira em 120 s.
  if(user&&sharedMode&&socialPresenceToken){
-  try{fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({operation:'social-leave',role:user.role,code:sharedCode,presenceToken:socialPresenceToken})}).catch(()=>{})}catch{}
+  try{fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({operation:'social-leave',role:user.role,code:sharedCode,presenceToken:socialPresenceToken,deviceToken:browserPresence()})}).catch(()=>{})}catch{}
  }
  resetMessageInbox();socialEpoch++;if(socialTimer)clearInterval(socialTimer);socialTimer=null;socialIdentity=null;socialPresenceToken='';socialBusy=false;socialSending=false;socialMounted=false;socialOnline=null;socialError='';socialMessages=[];socialMessageSignature='';socialPending=null;socialTick=0;socialMutation=0;
 }
 function startSocial(){
- if(!user)return;getSocialIdentity();socialPresenceToken=makeUndoToken();updateSocialHeader();
+ if(!user)return;getSocialIdentity();socialPresenceToken=presenceIdentity('sstConectaTabPresence_v1',sessionStorage);updateSocialHeader();
  if(!sharedMode)return;
  refreshSocial();
  socialTimer=setInterval(()=>refreshSocial(),15000);
@@ -3147,7 +3179,7 @@ function socialMessageMarkup(m){
 function updateSocialView(scroll=false){
  if(!user||page!=='social'||!socialMounted)return;
  if(!document.hidden)markMessageRead('general','',socialMessages.filter(m=>!m.mine));
- const status=$('#social-room-status');if(status)status.textContent=!sharedMode?'Modo local · o chat requer o acesso compartilhado':socialError?socialError:socialOnline===null?'Conectando…':socialOnline+' sessões online no aplicativo';
+ const status=$('#social-room-status');if(status)status.textContent=!sharedMode?'Modo local · o chat requer o acesso compartilhado':socialError?socialError:socialOnline===null?'Conectando…':socialOnline+' navegador(es) online no aplicativo';
  const list=$('#social-list'),thread=$('#social-thread');if(!list||!thread)return;
  const signature=JSON.stringify(socialMessages)+'|'+(sharedMode?'shared':'local')+'|'+(socialOnline===null?'pending':'ready');
  if(signature!==socialMessageSignature){
@@ -3482,7 +3514,7 @@ function bindDirect(){
  $('#dm-refresh').onclick=refreshDirect;
  $('#dm-input').oninput=()=>{$('#dm-length').textContent=$('#dm-input').value.length+'/500'};
  $('#dm-form').onsubmit=async e=>{e.preventDefault();const input=$('#dm-input'),text=input.value.trim();if(!text||text.length>500)return;if(!sharedMode){$('#dm-error').textContent='Entre no modo compartilhado online para enviar.';return}if(isSST()&&!dmThread){$('#dm-error').textContent='Selecione uma conversa para enviar a resposta.';return}const identity=getSocialIdentity();if(!dmPending||dmPending.text!==text||dmPending.selected!==dmSelected)dmPending={id:uid(),text,selected:dmSelected};await sendDirect('dm-send',{id:dmPending.id,text,name:socialName(user.name),avatar:identity.avatar},input)};
- if(isSST())$('#dm-threads').onclick=e=>{const b=e.target.closest?.('[data-dm-thread]');if(!b||dmSending)return;const selected=b.dataset.dmThread;if(selected===dmSelected)return;const first=!dmSelected;dmSelected=selected;dmRevision='';dmThread=null;dmSignature='';dmPending=null;if(!first)$('#dm-input').value='';$('#dm-length').textContent=($('#dm-input').value||'').length+'/500';updateDirect(true);refreshDirect()};
+ if(isSST())$('#dm-threads').onclick=e=>{const b=e.target.closest?.('[data-dm-thread]');if(!b||dmSending)return;const selected=b.dataset.dmThread;if(selected===dmSelected)return;const first=!dmSelected;dmSelected=selected;rememberActiveSession();dmRevision='';dmThread=null;dmSignature='';dmPending=null;if(!first)$('#dm-input').value='';$('#dm-length').textContent=($('#dm-input').value||'').length+'/500';updateDirect(true);refreshDirect()};
  $('#dm-list').onclick=e=>{const b=e.target.closest?.('[data-dm-delete]');if(!b||dmSending)return;const id=b.dataset.dmDelete;showDialog('Apagar mensagem','<p>Retirar sua mensagem desta conversa?</p><div class="dialog-actions"><button class="secondary" type="button" data-cmd="close" id="dm-cancel">Cancelar</button><button class="danger" type="button" id="dm-confirm">Apagar</button></div>');$('#dm-cancel').onclick=()=>dialog.close();$('#dm-confirm').onclick=async()=>{dialog.close();await sendDirect('dm-delete',{id})}};
  updateDirect(true);
 }
@@ -3783,7 +3815,7 @@ const modeSelect=loginForm.querySelector('[name=mode]');
 modeSelect.value=typeof location!=='undefined'&&location.protocol==='https:'?'shared':'local';
 if(requestedSector()){loginForm.querySelector('[name=role]').value='Colaborador';modeSelect.value='shared'}
 modeSelect.addEventListener('change',updateLoginMode);loginForm.querySelector('[name=role]').addEventListener('change',updateLoginMode);
-updateLoginMode();$('#load-message').hidden=true;loginForm.querySelector('button[type=submit]').disabled=false;window.sstReady=true;
-initIntro();initPwa();initAccessibility();initPresentation();initSocial();initMessageInbox();initFollowups();initVoiceCalls();initFirstAid();
+prefillLastProfile();updateLoginMode();$('#load-message').hidden=true;loginForm.querySelector('button[type=submit]').disabled=false;window.sstReady=true;
+if(!readLoginSession()||requestedSector())initIntro();initPwa();initAccessibility();initPresentation();initSocial();initMessageInbox();initFollowups();initVoiceCalls();initFirstAid();restoreLoginSession();
 </script>
 </body></html>
