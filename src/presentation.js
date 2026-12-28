@@ -46,7 +46,7 @@ function presentationMarkup(){
  '<details class="presentation-transcript"><summary>Transcrição do vídeo</summary>'+PRESENTATION_SCENES.map((s,i)=>'<section><h3>'+esc(s.title)+'</h3><p>'+esc(s.cues.map(c=>c[2]).join(' '))+'</p></section>').join('')+'</details></section>';
 }
 function presentationPage(){
- return heading('Apresentação do SST Conecta','Conheça o aplicativo e suas funcionalidades em 1 minuto e 30 segundos.')+presentationMarkup();
+ return heading('Apresentação do SST Conecta','Conheça a plataforma de segurança e saúde no trabalho em uma apresentação de '+presentationTime(presentationDuration)+'.')+presentationMarkup();
 }
 function presentingWithVoice(){return !!(presentationVideo&&!presentationVideo.paused&&!presentationVideo.ended)}
 function pausePresentation(){

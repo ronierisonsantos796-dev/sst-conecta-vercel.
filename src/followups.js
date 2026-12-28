@@ -22,7 +22,7 @@ function startFollowups(){
 }
 function followEvents(x){return [...(x.seenAt?['seen:'+x.group+':'+x.id+':'+x.seenAt]:[]),...(x.replies||[]).map(r=>'reply:'+x.group+':'+x.id+':'+r.id)]}
 function unreadFollowups(){if(!isCollaborator())return 0;const read=new Set(getFollowIdentity().read);return followItems.reduce((n,x)=>n+followEvents(x).filter(id=>!read.has(id)).length,0)}
-function updateFollowBadge(){const badge=$('#notification-count');if(badge&&isCollaborator()){const n=unreadFollowups();badge.textContent=n>99?'99+':String(n)}}
+function updateFollowBadge(){updateNotificationBell()}
 async function refreshFollowups(){
  if(!sharedMode||!isCollaborator()||followBusy)return;
  const generation=followGeneration;followBusy=true;

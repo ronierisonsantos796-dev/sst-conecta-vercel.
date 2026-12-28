@@ -30,7 +30,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-0Ju88gbTKqh3tFxarVxfBvZAdgA5Q8KwyKygrIZqp5M=' 'sha256-gMt3BUIhBtYeDuvFP7+UlN3dY/e2khuPO8IFL75foOc='; connect-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
+          "value": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-0Ju88gbTKqh3tFxarVxfBvZAdgA5Q8KwyKygrIZqp5M=' 'sha256-2TY2Qw1Z5EzCAHrAZUlpnFHxtR6TrlFzRNM4T2m2Xek='; connect-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
         }
       ]
     },

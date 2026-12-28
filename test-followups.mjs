@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {createECDH,createHmac,createDecipheriv,createPublicKey,verify} from 'node:crypto';
+import {handlerWithStore} from './server/state.mjs';
+import {safePushEndpoint} from './server/webpush.mjs';
+let n=0;const db=new Map();
+const store={async getWithMetadata(k){const s=db.get(k);return s?structuredClone(s):null},async getRevision(k){return db.get(k)?.etag||null},async setJSON(k,d,o){const c=db.get(k);if(o.onlyIfNew?!!c:c?.etag!==o.onlyIfMatch)return{modified:false};const etag=String(++n);db.set(k,{data:structuredClone(d),etag});return{modified:true,etag}}};
+const env={SST_CODE_CEO:'123',SST_CODE_RH:'456',SST_CODE_SST:'789'};
+let now=Date.now(),deliveries=[];
+const handler=handlerWithStore(()=>store,env,()=>now);
+const A='a'.repeat(64),B='b'.repeat(64),codes={'Colaborador':'','CEO':'123','RH':'456','Profissional de SST':'789'};
+const req=async(role,operation,extra={},expected=200)=>{
+ const res=await handler(new Request('https://example.test/api/registros',{method:'POST',body:JSON.stringify({role,code:codes[role],operation,...extra})}));
+ const body=await res.json();assert.equal(res.status,expected,JSON.stringify(body));return body;
+};
+const incident=(id)=>({id,date:'27/12/2026',description:'Ocorrência fictícia '+id,type:'Incidente',sector:'Manutenção',severity:'Alta',occurred:'2026-12-27'});
+const risk=id=>({id,date:'27/12/2026',description:'Risco fictício',sector:'Produção',category:'Físico',priority:'Alta',status:'Aberto'});
+const create=(record,token,g='incidents')=>req('Colaborador','record-change',{id:'revision-'+record.id,undoToken:'c'.repeat(64),followToken:token,changes:[{group:g,value:record}]});
+const own=token=>req('Colaborador','follow-read',{followToken:token});
+await Promise.all([create(incident('a1'),A),create(incident('b1'),B),create(risk('r1'),A,'risks')]);
+await create(incident('legacy'),undefined);
+const conf={id:'private1',date:'27/12/2026',category:'Outro',description:'Teste reservado',status:'Recebido'};
+await req('Colaborador','confidential-submit',{record:conf,undoToken:'d'.repeat(64),followToken:A});
+assert.equal((await own(A)).items.length,3);assert.equal((await own(B)).items.length,1);
+assert.equal((await own(A)).items.some(x=>x.id==='legacy'),false);
+assert.equal((await req('Colaborador','read',{followToken:A})).data.incidents.length,0);
+let m=await req('Profissional de SST','read');assert.equal(m.data.followups.length,4);assert(!JSON.stringify(m).includes(A));assert(!JSON.stringify(m).includes('owner'));assert.equal(m.data.incidents.length,3);
+assert.equal((await req('CEO','read')).data.followups,undefined);
+assert.equal((await req('RH','read')).data.followups.length,1);
+await req('RH','follow-seen',{group:'incidents',recordId:'a1'},403);
+await req('Colaborador','follow-reply',{group:'incidents',recordId:'a1',eventId:'event-123456789',text:'tentativa'},403);
+await req('CEO','follow-seen',{group:'incidents',recordId:'a1'},403);
+await req('Colaborador','follow-read',{followToken:'invalid'},400);
+// VAPID generated and persisted in Redis. Browser key and auth are synthetic.
+const key1=await req('Colaborador','push-key',{followToken:A}),key2=await req('Colaborador','push-key',{followToken:B});
+assert.equal(key1.publicKey,key2.publicKey);assert.equal(Object.keys(key1).length,1);
+const client=createECDH('prime256v1'),clientPublic=client.generateKeys(),auth=Buffer.alloc(16,42);
+const sub={endpoint:'https://fcm.googleapis.com/fcm/send/test-a',keys:{p256dh:clientPublic.toString('base64url'),auth:auth.toString('base64url')}};
+assert(!safePushEndpoint('https://fcm.googleapis.com.evil.test/x'));assert(!safePushEndpoint('http://fcm.googleapis.com/x'));assert(!safePushEndpoint('https://fcm.googleapis.com@evil.test/x'));
+await req('Colaborador','push-subscribe',{followToken:A,subscription:{...sub,endpoint:'https://127.0.0.1/x'}},400);
+await req('Colaborador','push-subscribe',{followToken:A,subscription:sub});
+const realFetch=globalThis.fetch;
+globalThis.fetch=async(url,o)=>{deliveries.push({url,...o});return new Response('',{status:201})};
+try{
+ let r=await req('Profissional de SST','follow-seen',{group:'incidents',recordId:'a1'});
+ assert.equal(r.push.accepted,1);assert.equal(deliveries.length,1);
+ assert.equal((await own(A)).items.find(x=>x.id==='a1').seenBy,'Profissional de SST');
+ assert.equal((await own(B)).items[0].seenAt,null);
+ await req('Profissional de SST','follow-seen',{group:'incidents',recordId:'a1'});assert.equal(deliveries.length,1);
+ const reply={group:'incidents',recordId:'a1',eventId:'reply-event-1234',text:'Recebido. Vamos investigar e retornar com a orientação.'};
+ r=await req('Profissional de SST','follow-reply',reply);assert.equal(r.push.accepted,1);assert.equal(deliveries.length,2);
+ await req('Profissional de SST','follow-reply',reply);assert.equal(deliveries.length,2);
+ assert.equal((await own(A)).items.find(x=>x.id==='a1').replies[0].text,reply.text);
+ assert.equal((await own(B)).items[0].replies.length,0);
+ await req('Profissional de SST','follow-reply',{...reply,recordId:'legacy',eventId:'legacy-reply-1234'});assert.equal(deliveries.length,2);
+ await req('RH','follow-reply',{group:'confidential',recordId:'private1',eventId:'conf-reply-1234',text:'O relato foi recebido.'});assert.equal(deliveries.length,3);
+ // No identifying content appears in payload. Verify signature and decrypt RFC 8291 payload.
+ const push=deliveries[0],header=push.headers.Authorization.match(/^vapid t=(.+), k=(.+)$/);
+ assert(header);assert.equal(header[2],key1.publicKey);
+ const [h,p,sig]=header[1].split('.');const claims=JSON.parse(Buffer.from(p,'base64url'));assert.equal(claims.aud,'https://fcm.googleapis.com');
+ const pub=Buffer.from(key1.publicKey,'base64url'),jwk={kty:'EC',crv:'P-256',x:pub.subarray(1,33).toString('base64url'),y:pub.subarray(33).toString('base64url')};
+ assert(verify('sha256',Buffer.from(h+'.'+p),{key:createPublicKey({key:jwk,format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(sig,'base64url')));
+ const salt=push.body.subarray(0,16),len=push.body[20],sender=push.body.subarray(21,21+len),secret=client.computeSecret(sender),encrypted=push.body.subarray(21+len);
+ const extract=(salt,x)=>createHmac('sha256',salt).update(x).digest(),expand=(prk,info,n)=>createHmac('sha256',prk).update(info).update(Buffer.from([1])).digest().subarray(0,n);
+ const ikm=expand(extract(auth,secret),Buffer.concat([Buffer.from('WebPush: info\0'),clientPublic,sender]),32),prk=extract(salt,ikm);
+ const decipher=createDecipheriv('aes-128-gcm',expand(prk,Buffer.from('Content-Encoding: aes128gcm\0'),16),expand(prk,Buffer.from('Content-Encoding: nonce\0'),12));decipher.setAuthTag(encrypted.subarray(-16));
+ const plain=Buffer.concat([decipher.update(encrypted.subarray(0,-16)),decipher.final()]);
+ assert.equal(plain.at(-1),2);assert.equal(plain.subarray(0,-1).toString(),'{"type":"followup"}');
+ // Another device cannot unregister this subscription with its token.
+ await req('Colaborador','push-unsubscribe',{followToken:B,endpoint:sub.endpoint});
+ await req('Profissional de SST','follow-seen',{group:'risks',recordId:'r1'});assert.equal(deliveries.length,4);
+ await req('Colaborador','push-unsubscribe',{followToken:A,endpoint:sub.endpoint});
+ await req('Profissional de SST','follow-reply',{group:'risks',recordId:'r1',eventId:'risk-reply-1234',text:'Em análise.'});assert.equal(deliveries.length,4);
+ const same=await own(A),unchanged=await req('Colaborador','follow-read',{followToken:A,knownFollowRevision:same.revision});assert.equal(unchanged.unchanged,true);
+ const before=await own(A);await req('Colaborador','confidential-undo',{id:'private1',undoToken:'d'.repeat(64),followToken:A});assert.equal((await own(A)).items.length,before.items.length-1);
+}finally{globalThis.fetch=realFetch}
+console.log('OK: vínculo privado de novos envios, isolamento de autores, vistos, respostas, registros legados, notificações por push simuladas, destinatário, criptografia e VAPID verificados.');

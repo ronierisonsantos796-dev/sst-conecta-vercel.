@@ -1,13 +1,16 @@
 {
-  "release": "video-integrado-2026-12-27",
-  "mediaRevision": "2524f2fd5da2",
+  "release": "institucional-trilha-corporativa-2026-12-27",
+  "mediaRevision": "cd55aa314c3e",
   "embeddedVideo": true,
   "features": [
     "chat",
     "avatares",
     "apresentacao",
     "ligacoes",
-    "primeiros-socorros"
+    "primeiros-socorros",
+    "notificacoes-chat",
+    "sem-gestao-epis",
+    "trilha-instrumental"
   ],
-  "videoBytes": 5647658
+  "videoBytes": 4062122
 }

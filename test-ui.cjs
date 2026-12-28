@@ -34,7 +34,7 @@ await attempt('RH','456','shared');assert.equal(run('user.role'),'RH');assert(ru
 
 
 run("setProfile({name:'Rony',role:'Profissional de SST'})");
-for(const p of ['dashboard','risks','incidents','confidential','wellbeing','psych','reports','library','game','epis','trainings']){run("go('"+p+"')");assert(elements.get('#content').innerHTML.length>250,p)}
+for(const p of ['dashboard','presentation','risks','incidents','confidential','wellbeing','psych','reports','library','game','trainings']){run("go('"+p+"')");assert(elements.get('#content').innerHTML.length>250,p)}
 assert.equal(run('NRS.length'),38);assert.equal(run('Object.keys(NR_DETAILS).length'),38);
 for(let i=1;i<=38;i++){const r=run("answerLocal('NR-"+i+"').text");assert(r.includes('Finalidade e aplicação')&&r.includes('Exemplo prático')&&r.includes('NR-'+i))}
 assert(run("answerLocal('NR-27').text").includes('REVOGADA'));
@@ -42,13 +42,13 @@ assert(run("answerLocal('qual NR fala sobre EPI?').text").includes('NR-6'));
 assert(run("makeQR('https://example.vercel.app/?setor=Produ%C3%A7%C3%A3o').getModuleCount()")>20);
 await run("persist(()=>{data.risks.push({id:'r',description:'Situação fictícia',sector:'Produção',category:'Acidente',priority:'Alta',status:'Aberto',date:'19/12/2026'});addHistory('risks','r','Cadastro')})");
 assert.equal(run("activeMetrics().riskPriority[0][1]"),1);assert(!run("allowed('matrix')||allowed('map')||allowed('inspections')"));assert.equal(run("historyFor('risks','r').length"),1);assert(run("reportAnalytics()").includes('Gráficos')||run("reportAnalytics()").includes('Volume por módulo'));assert(!run("reportAnalytics()").includes('Inspeções'));
-await run("persist(()=>data.epis.push({id:'e',item:'Luva',ca:'123-demo',type:'Entrada',quantity:'5',date:'19/12/2026'}))");assert.equal(run('stockRows()[0].total'),5);
+run("data.epis.push({id:'e',item:'Luva',ca:'123-demo',type:'Entrada',quantity:'5',date:'19/12/2026'})");assert(!run("allowed('epis')"));assert(!run("canWrite('epis')"));
 assert(run("biRows().some(r=>r[0]==='r'&&r[6]==='Alta')"));
 await run("persist(()=>data.confidential.push({id:'private',date:'19/12/2026',category:'Outro',description:'PRIVADO_TESTE',status:'Recebido'}))");
 run("go('confidential')");assert(elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));
-run("setProfile({name:'CEO',role:'CEO'})");assert(run("allowed('reports')"));assert.equal(run('page'),'reports');assert.equal(run('navs.filter(n=>allowed(n[0])).length'),1);assert(elements.get('#chat-launch').hidden);assert(elements.get('#notifications').hidden);assert.equal(run('data.confidential.length'),1);run('viewExecChannel()');assert(elements.get('#dialog-body').innerHTML.includes('PRIVADO_TESTE'));run('dialog.close()');assert.equal(run('activeMetrics().channel.total'),1);assert(!elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));run("go('confidential')");assert.equal(run('page'),'reports');assert(!run("allowed('actions')"));assert(!run("allowed('library')"));assert(!run("allowed('dashboard')"));assert(!run("allowed('game')"));run('startGame()');assert.equal(run('gameState'),null);assert(!run("canWrite('risks')"));assert(run("isGeneral()"));
-run("setProfile({name:'RH',role:'RH'})");assert(!run("allowed('reports')"));assert(run("allowed('wellbeing')")&&run("allowed('psych')"));assert(!run("allowed('risks')"));assert(!run("isGeneral()"));run("go('confidential')");assert(elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));
-run("setProfile({name:'Colab',role:'Colaborador'})");assert(!run("allowed('reports')")&&!run("allowed('matrix')"));assert(run("canWrite('risks')"));assert(!run("isManager()"));assert(run("allowed('game')"));run("go('confidential')");assert(!elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));
+run("setProfile({name:'CEO',role:'CEO'})");assert(run("allowed('reports')"));assert.equal(run('page'),'reports');assert.equal(run('navs.filter(n=>allowed(n[0])).length'),2);assert(run("allowed('direct')"));assert(elements.get('#chat-launch').hidden);assert(!elements.get('#notifications').hidden);assert.equal(run('data.confidential.length'),1);run('viewExecChannel()');assert(elements.get('#dialog-body').innerHTML.includes('PRIVADO_TESTE'));run('dialog.close()');assert.equal(run('activeMetrics().channel.total'),1);assert(!elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));run("go('confidential')");assert.equal(run('page'),'reports');assert(!run("allowed('actions')"));assert(!run("allowed('library')"));assert(!run("allowed('dashboard')"));assert(!run("allowed('game')"));assert(!run("allowed('presentation')"));run('startGame()');assert.equal(run('gameState'),null);assert(!run("canWrite('risks')"));assert(run("isGeneral()"));
+run("setProfile({name:'RH',role:'RH'})");assert(!run("allowed('reports')"));assert(run("allowed('presentation')"));assert(run("allowed('wellbeing')")&&run("allowed('psych')"));assert(!run("allowed('risks')"));assert(!run("isGeneral()"));run("go('confidential')");assert(elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));
+run("setProfile({name:'Colab',role:'Colaborador'})");assert(!run("allowed('reports')")&&!run("allowed('matrix')"));assert(run("allowed('presentation')"));assert(run("canWrite('risks')"));assert(!run("isManager()"));assert(run("allowed('game')"));run("go('confidential')");assert(!elements.get('#content').innerHTML.includes('PRIVADO_TESTE'));
 assert.equal(run('GAME_BANK.length'),15);
 assert.equal(run('gameState'),null);
 run('startGame()');assert.equal(run('page'),'game');assert.equal(run('gameState.round.length'),10);
@@ -74,7 +74,7 @@ assert(run("field(['photo','Foto','file',[],true])").includes('capture="environm
 run("setProfile({name:'CEO',role:'CEO'})");assert(elements.get('#mobile-nav').innerHTML.includes('data-go="reports"'));assert(!elements.get('#mobile-nav').innerHTML.includes('data-go="risks"'));
 assert(run("activeMetrics().scope==='strategic'"));
 assert(!run("reportAnalytics().includes('EPIs')"));assert(!run("reportAnalytics().includes('Treinamentos e DDS')"));assert(!run("reportAnalytics(true).includes('EPIs')"));assert(run("reportAnalytics().includes('Relatório estratégico')"));
-run("setProfile({name:'SST',role:'Profissional de SST'})");assert(run("reportAnalytics().includes('EPIs · estoque e entregas')"));assert(run("reportAnalytics().includes('Treinamentos e DDS')"));
+run("setProfile({name:'SST',role:'Profissional de SST'})");assert(!run("reportAnalytics().includes('EPIs · estoque e entregas')"));assert(!run("biRows().some(r=>r[1]==='EPI')"));assert(run("reportAnalytics().includes('Treinamentos e DDS')"));
 run("setProfile({name:'RH',role:'RH'})");assert(elements.get('#content').innerHTML.includes('Painel de pessoas'));assert(!elements.get('#content').innerHTML.includes('EPIs'));
 run("setProfile({name:'Colab',role:'Colaborador'})");
 assert(await run("submitChannelWithUndo({id:'undo-local',date:'19/12/2026',category:'Outro',description:'teste fictício',status:'Recebido'},{})"));
@@ -206,5 +206,5 @@ assert(calls.every(([,op])=>op==='part-read'));
 run("setProfile(null);clearTimeout(toastTimer)");
 window.matchMedia=undefined;
 assert(window.sstReady);assert.equal(elements.get('#intro').hidden,false);elements.get('#skip-intro').onclick();assert.equal(elements.get('#intro').hidden,true);assert.equal(elements.get('#login').inert,false);
-console.log('OK: PINs locais validados pelo fluxo de login (inclusive cruzados), colaborador sem PIN, formato do campo por modo, inicialização, abertura e pular, 11 telas, zero registros, 38 NRs, QR-code, histórico, gráfico, EPI, exportação, exclusão de módulos e permissões, rodada completa do jogo, erros, pontuação e reinício.');
+console.log('OK: PINs locais validados pelo fluxo de login (inclusive cruzados), colaborador sem PIN, formato do campo por modo, inicialização, abertura e pular, 11 telas, zero registros, 38 NRs, QR-code, histórico, gráfico, módulo EPI desativado, exportação, exclusão de módulos e permissões, rodada completa do jogo, erros, pontuação e reinício.');
 })().catch(e=>{console.error(e);process.exitCode=1});

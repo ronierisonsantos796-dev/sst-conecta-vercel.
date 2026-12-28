@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { checkRole,codesConfigured } from './access.mjs';
 import {CALL_OPERATIONS,processCalls} from './calls.mjs';
-import { DM_OPERATIONS,processDirect } from './direct-chat.mjs';
+import { DM_OPERATIONS,processDirect,directInbox } from './direct-chat.mjs';
 
 export const SOCIAL_API_VERSION=1;
 export const SOCIAL_ROOM='Geral';
@@ -83,12 +83,15 @@ export async function processSocial(store,b,clock=Date.now){
  if(!['social-sync','social-leave','social-send','social-delete'].includes(op))throw fail('Operação de comunicação inválida.');
  const wantsRoom=b.room===true||op==='social-send'||op==='social-delete';
  if(wantsRoom&&b.role!=='Colaborador')throw fail('Chat geral reservado ao perfil Colaborador.',403);
- const actor=wantsRoom?(tokenOK(b.actorToken)?actorHash('chat',b.role,b.actorToken):null):null;
- if(wantsRoom&&!actor)throw fail('Identificador do perfil inválido.');
+ const wantsInbox=op==='social-sync'&&b.inbox===true;
+ const actor=(wantsRoom||(wantsInbox&&b.role==='Colaborador'))?(tokenOK(b.actorToken)?actorHash('chat',b.role,b.actorToken):null):null;
+ if((wantsRoom||(wantsInbox&&b.role==='Colaborador'))&&!actor)throw fail('Identificador do perfil inválido.');
  if(op==='social-leave')return {online:await presence(store,b,now,true),now};
  if(op==='social-sync'){
   const online=await presence(store,b,now);
-  return {online,now,...(wantsRoom?{messages:await room(store,b,actor,now)}:{})};
+  const messages=(wantsRoom||(wantsInbox&&b.role==='Colaborador'))?await room(store,b,actor,now):[];
+  const inbox=wantsInbox?{general:b.role==='Colaborador'?messages.filter(m=>!m.mine).map(m=>({id:m.id,at:m.at})):[],direct:await directInbox(store,b,clock)}:undefined;
+  return {online,now,...(wantsRoom?{messages}:{}),...(wantsInbox?{inbox}:{})};
  }
  // Processa a mensagem em CAS, independentemente da presença.
  const messages=await changeRoom(store,b,actor,now);

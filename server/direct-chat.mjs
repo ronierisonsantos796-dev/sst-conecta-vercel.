@@ -49,3 +49,13 @@ export async function processDirect(store,b,clock=Date.now){
  }
  throw fail('Muitas mensagens simultâneas. Tente novamente.',409);
 }
+
+// Metadados mínimos para o sino; o texto só é consultado ao abrir conversa autorizada.
+export async function directInbox(store,b,clock=Date.now){
+ const hash=actor(b),now=clock(),s=await store.getWithMetadata(KEY);
+ const threads=active(s?.data?.threads,now);
+ return (isSST(b)?threads:threads.filter(t=>t.owner===hash)).map(t=>({
+  id:t.id,name:isSST(b)?t.name:'Equipe de SST',role:isSST(b)?t.role:'Profissional de SST',
+  entries:t.messages.filter(m=>isSST(b)?m.role!=='Profissional de SST':m.role==='Profissional de SST').map(m=>({id:m.id,at:m.at}))
+ })).filter(t=>t.entries.length);
+}

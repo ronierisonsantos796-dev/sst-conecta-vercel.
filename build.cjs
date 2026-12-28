@@ -28,7 +28,7 @@ h=h.replace('<small>Não é uma autenticação real. Use apenas informações fi
 h=h.replace('Protótipo acadêmico · Dados fictícios · Armazenamento neste navegador','SST Conecta · Utilize apenas dados fictícios');
 h=h.replace('name="question" maxlength="600"','name="question" maxlength="1500"');
 const boot=`window.sstReady=false;function showStartupError(){if(window.sstReady)return;const el=document.getElementById('load-message');if(el){el.hidden=false;el.classList.add('boot-error');el.textContent='Não foi possível iniciar o SST Conecta. Atualize a página (Ctrl + F5).';}const l=document.getElementById('login'),a=document.getElementById('app');if(l)l.hidden=false;if(a)a.hidden=true;}window.addEventListener('error',showStartupError);window.addEventListener('load',()=>{if(!window.sstReady)showStartupError()});`;
-let files=['nr-details.js','normas.js','qr.js','shared.js','app.js','undo.js','revisions.js','extra.js','game.js','participation-ui.js','accessibility.js','camera.js','intro.js','pwa.js','presentation.js','social.js','followups.js','direct-chat.js','voice-call.js','firstaid.js'];
+let files=['nr-details.js','normas.js','qr.js','shared.js','app.js','undo.js','revisions.js','extra.js','game.js','participation-ui.js','accessibility.js','camera.js','intro.js','pwa.js','presentation.js','social.js','message-inbox.js','followups.js','direct-chat.js','voice-call.js','firstaid.js'];
 let bundle="'use strict';\n"+fs.readFileSync("server/metrics.mjs","utf8").replace(/^export /gm,"")+"\n"+fs.readFileSync("server/participation.mjs","utf8").replace(/^export /gm,"")+"\n"+files.map(f=>fs.readFileSync(base+f,'utf8').replace('__PRESENTATION_SCRIPT__',()=>JSON.stringify(JSON.parse(fs.readFileSync(base+'presentation-data.json','utf8')))).replace('__SOCIAL_AVATAR_DATA__',()=>JSON.stringify(avatarData)).replaceAll('__MEDIA_REVISION__',mediaRevision)).join('\n')+`
 const loginForm=$('#login-form');
 const modeSelect=loginForm.querySelector('[name=mode]');
@@ -36,7 +36,7 @@ modeSelect.value=typeof location!=='undefined'&&location.protocol==='https:'?'sh
 if(requestedSector()){loginForm.querySelector('[name=role]').value='Colaborador';modeSelect.value='shared'}
 modeSelect.addEventListener('change',updateLoginMode);loginForm.querySelector('[name=role]').addEventListener('change',updateLoginMode);
 updateLoginMode();$('#load-message').hidden=true;loginForm.querySelector('button[type=submit]').disabled=false;window.sstReady=true;
-initIntro();initPwa();initAccessibility();initPresentation();initSocial();initFollowups();initVoiceCalls();initFirstAid();
+initIntro();initPwa();initAccessibility();initPresentation();initSocial();initMessageInbox();initFollowups();initVoiceCalls();initFirstAid();
 `;
 if(/<\/script/i.test(bundle))throw Error('unexpected script close');
 // Inline the actual movie, poster and captions as inert text. Only decode on opening the player.
@@ -56,7 +56,7 @@ const headers=[
  {source:"/sw.js",headers:[{key:"Cache-Control",value:"no-cache"}]},
  {source:"/manifest.webmanifest",headers:[{key:"Content-Type",value:"application/manifest+json"},{key:"Cache-Control",value:"no-cache"}]}
 ];
-const release={release:'video-integrado-2026-12-27',mediaRevision,embeddedVideo:true,features:['chat','avatares','apresentacao','ligacoes','primeiros-socorros'],videoBytes:fs.statSync(mediaRoot+'sst-conecta.mp4').size};
+const release={release:'institucional-trilha-corporativa-2026-12-27',mediaRevision,embeddedVideo:true,features:['chat','avatares','apresentacao','ligacoes','primeiros-socorros','notificacoes-chat','sem-gestao-epis','trilha-instrumental'],videoBytes:fs.statSync(mediaRoot+'sst-conecta.mp4').size};
 fs.writeFileSync(out+'release.json',JSON.stringify(release,null,2)+'\n');
 headers.push({source:'/release.json',headers:[{key:'Cache-Control',value:'no-store'}]});
 headers.push({source:'/apresentacao/sst-conecta.mp4',headers:[{key:'Content-Type',value:'video/mp4'},{key:'Cache-Control',value:'no-cache'}]});

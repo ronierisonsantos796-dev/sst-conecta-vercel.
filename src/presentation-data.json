@@ -1,10 +1,160 @@
 [
-{"title":"Conheça o SST Conecta","duration":10,"cues":[[0,5,"Olá! Eu sou o SST Assistente, seu técnico virtual de segurança do trabalho."],[5,10,"Bem-vindo ao SST Conecta. Uma nova forma de conectar pessoas à prevenção."]]},
-{"title":"Prevenção em campo","duration":10,"cues":[[0,5,"Imagine encontrar uma condição de risco durante a rotina de trabalho."],[5,10,"Comunicar essa situação é um passo importante para prevenir acidentes."]]},
-{"title":"Do relato ao acompanhamento","duration":14,"cues":[[0,7,"No celular, o colaborador descreve o risco, informa o setor e pode anexar uma foto."],[7,14,"Os profissionais autorizados acompanham os registros, o histórico e a evolução das medidas de prevenção."]]},
-{"title":"Cuidado com as pessoas","duration":10,"cues":[[0,5,"Segurança também significa cuidar do bem-estar e dos fatores psicossociais."],[5,10,"Questionários e canal confidencial ajudam a comunicar preocupações no trabalho."]]},
-{"title":"Gestão integrada","duration":12,"cues":[[0,6,"A equipe de segurança acompanha acidentes, equipamentos de proteção, treinamentos e DDS."],[6,12,"Com registros compartilhados, a informação fica organizada para apoiar a prevenção."]]},
-{"title":"Indicadores e perfis","duration":12,"cues":[[0,6,"O profissional de segurança acompanha os indicadores técnicos. O RH acompanha os de sua área."],[6,12,"A diretoria consulta o relatório estratégico. Os acessos respeitam o perfil de cada usuário."]]},
-{"title":"Aprendizagem e tecnologia","duration":12,"cues":[[0,6,"Consulte a biblioteca de normas regulamentadoras e converse com o SST Assistente."],[6,12,"Aprenda com o jogo Missão SST, participe do ranking e registre o ponto."]]},
-{"title":"Prevenção começa com você","duration":10,"cues":[[0,5,"No celular ou computador, cada pessoa pode participar da cultura de prevenção."],[5,10,"SST Conecta. Tecnologia que protege. Informação que transforma."]]}
+  {
+    "title": "Conheça o SST Conecta",
+    "duration": 12,
+    "cues": [
+      [
+        0,
+        6.357,
+        "e saúde no trabalho que aproxima colaboradores, equipe de segurança, recursos humanos e diretoria."
+      ],
+      [
+        6.357,
+        12,
+        "e saúde no trabalho que aproxima colaboradores, equipe de segurança, recursos humanos e"
+      ]
+    ]
+  },
+  {
+    "title": "Prevenção em campo",
+    "duration": 13.7,
+    "cues": [
+      [
+        0,
+        4.508,
+        "Nosso objetivo é facilitar a prevenção e transformar informações em ações. Ao"
+      ],
+      [
+        4.508,
+        9.66,
+        "identificar uma situação de risco, acidente ou incidente, o colaborador pode registrar a"
+      ],
+      [
+        9.66,
+        13.7,
+        "ocorrência pelo celular, incluir uma foto e acompanhar o atendimento."
+      ]
+    ]
+  },
+  {
+    "title": "Do relato ao retorno",
+    "duration": 12.000000000000004,
+    "cues": [
+      [
+        0,
+        5.473,
+        "A equipe de segurança recebe os relatos, confirma a leitura, registra orientações e"
+      ],
+      [
+        5.473,
+        10.681,
+        "responde às ocorrências. Pelo sininho, o colaborador acompanha os retornos e as"
+      ],
+      [
+        10.681,
+        12.000000000000004,
+        "mensagens recebidas."
+      ]
+    ]
+  },
+  {
+    "title": "Comunicação e atendimento",
+    "duration": 15.5,
+    "cues": [
+      [
+        0,
+        6.458,
+        "A comunicação também acontece pelo chat entre colaboradores e pelo canal direto com a"
+      ],
+      [
+        6.458,
+        12.689,
+        "segurança do trabalho. Quando necessário, é possível solicitar uma ligação de voz,"
+      ],
+      [
+        12.689,
+        15.5,
+        "conforme a disponibilidade da equipe."
+      ]
+    ]
+  },
+  {
+    "title": "Saúde e bem-estar",
+    "duration": 8.0,
+    "cues": [
+      [
+        0,
+        3.904,
+        "O cuidado com as pessoas faz parte da prevenção. O aplicativo oferece recursos de"
+      ],
+      [
+        3.904,
+        8.0,
+        "bem-estar, avaliação de fatores psicossociais e um canal confidencial de comunicação."
+      ]
+    ]
+  },
+  {
+    "title": "Gestão estratégica",
+    "duration": 12.5,
+    "cues": [
+      [
+        0,
+        5.128,
+        "Os profissionais autorizados acompanham os indicadores e relatórios. A equipe de"
+      ],
+      [
+        5.128,
+        10.192,
+        "segurança consulta informações técnicas, o RH acompanha sua área de atuação e a"
+      ],
+      [
+        10.192,
+        12.5,
+        "diretoria tem uma visão estratégica."
+      ]
+    ]
+  },
+  {
+    "title": "Aprendizado e participação",
+    "duration": 15.200000000000003,
+    "cues": [
+      [
+        0,
+        4.566,
+        "Para apoiar o aprendizado, temos o SST Assistente, a biblioteca de normas"
+      ],
+      [
+        4.566,
+        10.008,
+        "regulamentadoras, orientações educativas de primeiros socorros e o jogo Missão SST, com"
+      ],
+      [
+        10.008,
+        15.200000000000003,
+        "ranking. O aplicativo também oferece registro de ponto e narração por voz opcional."
+      ]
+    ]
+  },
+  {
+    "title": "Segurança começa com todos",
+    "duration": 15.099999999999994,
+    "cues": [
+      [
+        0,
+        6.139,
+        "Com acesso pelo celular ou computador, o SST Conecta incentiva a participação de todos."
+      ],
+      [
+        6.139,
+        12.136,
+        "Afinal, segurança do trabalho começa com cuidado, comunicação e atitude. SST Conecta."
+      ],
+      [
+        12.136,
+        15.099999999999994,
+        "Pessoas conectadas, segurança fortalecida."
+      ]
+    ]
+  }
 ]

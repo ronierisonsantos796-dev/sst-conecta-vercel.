@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {socialHandler} from './server/social-api.mjs';
+let now=Date.now(),n=0;const values=new Map();
+const store={async getWithMetadata(k){return values.has(k)?structuredClone(values.get(k)):null},async setJSON(k,d,o){const prev=values.get(k);if(o.onlyIfNew?!!prev:prev?.etag!==o.onlyIfMatch)return{modified:false};if(k==='voice-calls-v1')assert.equal(o.ttlSeconds,150);const etag=String(++n);values.set(k,{data:structuredClone(d),etag});return{modified:true,etag}}};
+const handler=socialHandler(()=>store,{SST_CODE_CEO:'123',SST_CODE_RH:'456',SST_CODE_SST:'789',SST_TURN_URL:'turn:relay.example.org:3478',SST_TURN_SECRET:'example-server-only-secret'},()=>now);
+const A={role:'Colaborador',code:'',actorToken:'a'.repeat(64),name:'Ana'},B={...A,actorToken:'b'.repeat(64),name:'Bia'},S={role:'Profissional de SST',code:'789',actorToken:'c'.repeat(64)},T={...S,actorToken:'d'.repeat(64)},CEO={role:'CEO',code:'123',actorToken:'e'.repeat(64)};
+const offer={type:'offer',sdp:'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'},answer={type:'answer',sdp:offer.sdp},id='call-test-1234567';
+async function call(p,operation,extra={},status=200){const r=await handler(new Request('https://example.org/api/social',{method:'POST',body:JSON.stringify({...p,operation,...extra})})),j=await r.json();assert.equal(r.status,status,JSON.stringify(j));return j}
+const cfg=await call(A,'call-config');assert.equal(cfg.iceServers.length,2);assert(!JSON.stringify(cfg).includes('example-server-only-secret'));
+await call(CEO,'call-config',{},403);await call(A,'call-start',{id,offer:{type:'offer',sdp:offer.sdp+'m=video 9 UDP/TLS/RTP/SAVPF 111'}},400);
+assert.equal((await call(A,'call-start',{id,offer})).call.status,'ringing');
+assert.equal((await call(B,'call-sync',{id})).call,null);
+await call(B,'call-end',{id},403);await call(A,'call-claim',{id},403);
+const incoming=(await call(S,'call-sync')).incoming;assert.equal(incoming.length,1);assert(!JSON.stringify(incoming).includes('sdp'));
+const results=await Promise.allSettled([call(S,'call-claim',{id}),call(T,'call-claim',{id})]);assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+const winner=results[0].status==='fulfilled'?S:T,loser=winner===S?T:S;assert.equal(results.find(x=>x.status==='fulfilled').value.call.offer.sdp,offer.sdp);
+await call(loser,'call-answer',{id,answer},403);await call(winner,'call-answer',{id,answer});assert.equal((await call(A,'call-sync',{id})).call.answer.sdp,answer.sdp);
+await call(A,'call-end',{id});const done=(await call(winner,'call-sync',{id})).call;assert.equal(done.status,'ended');assert(!done.answer&&!done.offer);assert(!JSON.stringify(values.get('voice-calls-v1')).includes('m=audio'));
+now+=5000;const id2='call-test-7654321';await call(A,'call-start',{id:id2,offer});await call(S,'call-reject',{id:id2});assert.equal((await call(A,'call-sync',{id:id2})).call.status,'rejected');
+now+=5000;const id3='call-test-4567890';await call(A,'call-start',{id:id3,offer});now+=66000;assert.equal((await call(A,'call-sync',{id:id3})).call.status,'expired');
+console.log('OK: oferta/atendimento/resposta, concorrência, isolamento, recusa, expiração, TURN temporário, mídia somente áudio e limpeza dos sinais.');

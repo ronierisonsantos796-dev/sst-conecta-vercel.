@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node test-vercel.mjs && node test-state.mjs && node test-executive.mjs && node test-ai.mjs && node test-undo.mjs && node test-revisions.mjs && node test-participation.mjs && node test-intro.cjs && node test-pwa.cjs && node test-ui.cjs && node test-presentation.cjs && node test-social.mjs && node test-social-ui.cjs && node test-followups.mjs && node test-followup-ui.cjs && node test-direct.mjs && node test-direct-ui.cjs && node test-calls.mjs && node test-calls-ui.cjs && node test-embedded-video.cjs",
+    "test": "node test-vercel.mjs && node test-state.mjs && node test-executive.mjs && node test-ai.mjs && node test-undo.mjs && node test-revisions.mjs && node test-participation.mjs && node test-intro.cjs && node test-pwa.cjs && node test-ui.cjs && node test-presentation.cjs && node test-social.mjs && node test-social-ui.cjs && node test-followups.mjs && node test-followup-ui.cjs && node test-direct.mjs && node test-direct-ui.cjs && node test-calls.mjs && node test-calls-ui.cjs && node test-embedded-video.cjs && node test-message-inbox.cjs",
     "pretest": "node build.cjs"
   }
 }

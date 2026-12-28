@@ -1,6 +1,6 @@
 // Revisões temporárias de registros fictícios, independentes de outros cadastros.
-const REVISION_LABELS={risks:'Riscos',incidents:'Ocorrências',wellbeing:'Bem-estar',psych:'Percepção psicossocial',surveys:'Questionário psicossocial',epis:'EPIs',trainings:'Treinamentos e DDS',confidential:'Canal confidencial'};
-function canDeleteRecord(g){return GROUPS.includes(g)&&(isSST()||isRH()&&['wellbeing','psych','surveys','confidential'].includes(g))}
+const REVISION_LABELS={risks:'Riscos',incidents:'Ocorrências',wellbeing:'Bem-estar',psych:'Percepção psicossocial',surveys:'Questionário psicossocial',trainings:'Treinamentos e DDS',confidential:'Canal confidencial'};
+function canDeleteRecord(g){return g!=='epis'&&GROUPS.includes(g)&&(isSST()||isRH()&&['wellbeing','psych','surveys','confidential'].includes(g))}
 const sameRecord=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function localDelta(before,after){
  const delta=[];
@@ -34,6 +34,7 @@ function rememberSharedRevision(resp,id,token,start,label){
  rememberRevision({kind:'record',id,label,role:user.role,shared:true,token,sentAt:Date.now(),until:start+Math.max(0,Math.min(UNDO_SECONDS,resp.receipt.expiresAt-resp.receipt.serverNow))});
 }
 function restoreLocalRevision(r){
+ if(r.delta.some(d=>d.group==='epis'||d.group==='history'&&(d.before?.group==='epis'||d.value?.group==='epis')))throw Error('Módulo desativado.');
  const next=cloneValue(data);
  for(const d of r.delta){
   const current=next[d.group].find(v=>v.id===d.id)||null;
@@ -47,7 +48,6 @@ function restoreLocalRevision(r){
  for(const d of r.delta.filter(x=>x.group!=='history'&&!x.before)){
   if(next.history.some(h=>h.group===d.group&&h.recordId===d.id))throw Error('Este registro possui alterações posteriores.');
  }
- if(!stockValid(next.epis))throw Error('Não é possível desfazer: o estoque de EPIs ficaria negativo.');
  localStorage.setItem(KEY,JSON.stringify(next));data=next;
 }
 async function undoRecordReceipt(id){
@@ -94,6 +94,5 @@ async function deleteRecord(g,id,before){
   }catch(e){notify(e.message||'Não foi possível excluir.');return false}
   finally{sharedBusy=false}
  }
- if(g==='epis'&&!stockValid(data.epis.filter(x=>x.id!==id))){notify('Não é possível excluir: o estoque de EPIs ficaria negativo.');return false}
  return persist(()=>{data[g]=data[g].filter(x=>x.id!==id);data.history=data.history.filter(x=>!(x.group===g&&x.recordId===id))});
 }

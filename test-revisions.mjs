@@ -20,13 +20,12 @@ const items={
  wellbeing:{id:'well',date,sector:'Produção',mood:'Bem'},
  psych:{id:'psych',date,topic:'Apoio',level:'Adequado'},
  surveys:{id:'survey',date,answers:[3,3,3,3,3,3]},
- epis:{id:'epi',date,type:'Entrada',item:'Luva',ca:'DEMO',quantity:10},
  trainings:{id:'dds',date,type:'DDS',title:'DDS fictício',sector:'Produção',planned:date,participants:2,status:'Realizado'},
  confidential:{id:'conf',date,category:'Outro',description:'Relato fictício',status:'Recebido'}
 };
 for(const [g,v] of Object.entries(items)){
  if(g==='confidential'){assert.equal((await req(COL,'confidential-submit',{record:v,undoToken:'a'.repeat(64)})).status,200);continue}
- const role=['epis','trainings'].includes(g)?SST:COL;
+ const role=g==='trainings'?SST:COL;
  const r=await change(role,[{group:g,value:v}]);assert.equal(r.status,200,g);assert.equal(r.receipt.expiresAt,now+120000);
  assert.equal(value[g].length,1);assert.equal((await undo('CEO',r.t)).status,403);assert.equal((await undo(role===COL?RH:COL,r.t)).status,410);
  assert.equal((await undo(role,r.t)).status,200);assert.equal(value[g].length,0);assert.equal((await undo(role,r.t)).status,200);
@@ -48,10 +47,10 @@ const deleted=await remove(SST,'trainings',after);assert.equal(deleted.status,20
 assert.equal(value.history.length,0);assert.equal(reportMetrics(value).trainings.reduce((sum,[,n])=>sum+n,0),0);
 assert.equal((await undo(SST,edit.t)).status,409);assert.equal((await undo(SST,deleted.t)).status,200);
 assert.equal(value.history.length,1);assert.equal((await undo(SST,edit.t)).status,200);assert.equal(value.trainings[0].title,before.title);
-const delivery={...items.epis,id:'delivery',type:'Entrega',quantity:2};assert.equal((await change(SST,[{group:'epis',value:delivery}])).status,200);
-assert.equal((await remove(SST,'epis',items.epis)).status,409);
-const del=await remove(SST,'epis',delivery);assert.equal(del.status,200);
-assert.equal((await remove(SST,'epis',items.epis)).status,200);assert.equal((await undo(SST,del.t)).status,409);
+const legacy={id:'epi',date,type:'Entrada',item:'Luva',ca:'DEMO',quantity:10};value.epis.push(legacy);
+assert.equal((await change(SST,[{group:'epis',value:{...legacy,id:'new'}}])).status,403);
+assert.equal((await remove(SST,'epis',legacy)).status,403);
+assert.equal(value.epis.length,1);
 now+=60000;const conf=await remove(RH,'confidential',items.confidential);assert.equal(conf.status,200);
 assert.equal((await req(COL,'confidential-undo',{id:'conf',undoToken:'a'.repeat(64)})).status,200);
 assert.equal((await undo(RH,conf.t)).status,409);
@@ -60,4 +59,4 @@ const exp=await remove(SST,'trainings',before);assert.equal(exp.status,200);
 now+=120000;assert.equal((await undo(SST,exp.t)).status,410);
 for(const role of Object.keys(codes)){const r=await req(role,'read');assert(!JSON.stringify(r).includes('_recordUndo'));assert(!JSON.stringify(r).includes(exp.t.undoToken));}
 assert.equal(value.trainings.length,0);
-console.log('OK: 8 grupos, exclusão e restauração com permissões, undo de cadastro/edição, expiração, concorrência, histórico e estoque; retirada confidencial não pode ser revertida pela gestão.');
+console.log('OK: 7 grupos, exclusão e restauração com permissões, undo de cadastro/edição, expiração, concorrência, histórico e bloqueio de EPI legado; retirada confidencial não pode ser revertida pela gestão.');

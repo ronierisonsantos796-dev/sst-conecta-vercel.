@@ -17,10 +17,11 @@ function directPage(){
 function dmMessageMarkup(m){return '<article class="social-message'+(m.mine?' mine':'')+'">'+socialAvatarMarkup(m.avatar,m.name)+'<div class="social-message-body"><div class="social-message-meta"><strong>'+esc(m.mine?'Você':m.name)+'</strong><small>'+esc(m.role)+'</small><time>'+esc(socialTime(m.at))+'</time></div><div class="social-bubble">'+esc(m.text)+'</div>'+(m.mine?'<button type="button" class="social-remove" data-dm-delete="'+esc(m.id)+'">Apagar</button>':'')+'</div></article>'}
 function updateDirect(scroll=false){
  if(!dmMounted||page!=='direct')return;
+ if(dmThread&&!document.hidden)markMessageRead('direct',dmThread.id,dmThread.messages.filter(m=>isSST()?m.role!=='Profissional de SST':m.role==='Profissional de SST'));
  const status=$('#dm-status');if(status)status.textContent=!sharedMode?'Modo local · chat indisponível':dmError||'Atualização automática · a cada 8 segundos';
  if(isSST()){
-  const list=$('#dm-threads'),sig=JSON.stringify(dmThreads)+dmSelected;
-  if(list&&sig!==dmListSignature){list.innerHTML=dmThreads.length?dmThreads.map(t=>'<button type="button" data-dm-thread="'+esc(t.id)+'" class="dm-thread-choice'+(t.id===dmSelected?' selected':'')+'">'+socialAvatarMarkup(t.avatar,t.name)+'<span><strong>'+esc(t.name)+'</strong><small>'+esc(t.role)+'</small><small class="'+(t.lastRole&&t.lastRole!=='Profissional de SST'?'dm-await':'')+'">'+(t.lastRole&&t.lastRole!=='Profissional de SST'?'Aguardando SST':'Conversa atualizada')+'</small></span></button>').join(''):'<p class="dm-none">Nenhuma conversa iniciada.</p>';dmListSignature=sig}
+  const list=$('#dm-threads'),sig=JSON.stringify(dmThreads)+dmSelected+JSON.stringify(messageUnreadGroups().map(x=>[x.id,x.count]));
+  if(list&&sig!==dmListSignature){list.innerHTML=dmThreads.length?dmThreads.map(t=>'<button type="button" data-dm-thread="'+esc(t.id)+'" class="dm-thread-choice'+(t.id===dmSelected?' selected':'')+'">'+socialAvatarMarkup(t.avatar,t.name)+'<span><strong>'+esc(t.name)+'</strong><small>'+esc(t.role)+'</small>'+threadUnreadMarkup(t.id)+'<small class="'+(t.lastRole&&t.lastRole!=='Profissional de SST'?'dm-await':'')+'">'+(t.lastRole&&t.lastRole!=='Profissional de SST'?'Aguardando SST':'Conversa atualizada')+'</small></span></button>').join(''):'<p class="dm-none">Nenhuma conversa iniciada.</p>';dmListSignature=sig}
   $('#dm-total').textContent=dmThreads.length;
   $('#dm-title').textContent=dmThread?.name||'Selecione uma conversa';$('#dm-subtitle').textContent=dmThread?.role||'Mensagens diretas';
   $('#dm-photo').innerHTML=dmThread?socialAvatarMarkup(dmThread.avatar,dmThread.name):'✉';

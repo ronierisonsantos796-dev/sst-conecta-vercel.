@@ -68,13 +68,13 @@ try{
  assert.equal((await request(assistant,'RH','ask',{question:'NR-6'})).status,503);
  assert.equal((await request(executive,'CEO','analyze')).status,503);
  offline=true;assert.equal((await request(records,'CEO','read')).status,503);offline=false;
- // Confirm the Vercel manifest points to public static files and includes all four endpoints.
+ // Confirm the Vercel manifest points to public static files and includes all five endpoints.
  const config=JSON.parse(fs.readFileSync('vercel.json','utf8'));
  assert.equal(config.outputDirectory,'public');
  assert.equal(config.buildCommand,'node build.cjs');
- assert.equal(fs.readdirSync('api').filter(x=>x.endsWith('.js')).length,4);
+ assert.equal(fs.readdirSync('api').filter(x=>x.endsWith('.js')).length,5);
  const html=fs.readFileSync('public/index.html','utf8');
- for(const route of ['registros','executivo','assistente'])assert(html.includes('/api/'+route));
+ for(const route of ['registros','executivo','assistente','social'])assert(html.includes('/api/'+route));
  assert(html.includes("fetch('/api/'+route"));
  assert(!html.includes('/.netlify/functions/'));assert(!html.includes('dummy-test-token'));
  console.log('OK: rotas Vercel, Redis REST simulado, concorrência, leitura econômica, permissões, ranking e ponto, fallback de IA, falhas sem perda de dados.');
