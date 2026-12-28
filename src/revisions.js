@@ -57,7 +57,7 @@ async function undoRecordReceipt(id){
  if(sharedBusy||undoBusy){notify('Aguarde a sincronização atual.');return false}
  undoBusy=true;if(sharedMode)sharedBusy=true;renderUndoNotice();
  try{
-  if(sharedMode)data=normalizeData((await sharedCall('record-undo',{id:r.id,undoToken:r.token})).data);
+  if(sharedMode){data=normalizeData((await sharedCall('record-undo',{id:r.id,undoToken:r.token})).data);if(isCollaborator())refreshFollowups();}
   else restoreLocalRevision(r);
   undoReceipts=undoReceipts.filter(x=>x.id!==id);saveUndoReceipts();render();notify('Alteração desfeita. Indicadores atualizados.');return true;
  }catch(e){if(e.status===410){undoReceipts=undoReceipts.filter(x=>x.id!==id);saveUndoReceipts()}notify(e.message||'Não foi possível desfazer.');return false}
@@ -68,7 +68,7 @@ function peopleRecordPanel(g,title){
  if(!canDeleteRecord(g))return '';
  // Não revelar respostas individuais de questionários, comentários de bem-estar ou identidade.
  return panel(title,table(['Data do registro','Identificador','Ações'],data[g].slice().reverse().map(x=>[
-  esc(dateDisplay(x.date)),esc(String(x.id).slice(-8)),deleteButton(g,x.id)
+  esc(dateDisplay(x.date)),esc(String(x.id).slice(-8)),followPill(managerFollow(g,x.id))+' '+followButton(g,x.id)+' '+deleteButton(g,x.id)
  ])),'Somente registros fictícios. As respostas individuais permanecem fora desta lista.');
 }
 function openDeleteRecord(g,id){
@@ -90,7 +90,7 @@ async function deleteRecord(g,id,before){
   try{
    const actionId=uid(),undoToken=makeUndoToken(),start=Date.now();
    const resp=await sharedCall('record-delete',{id:actionId,group:g,recordId:id,before,undoToken});
-   data=normalizeData(resp.data);rememberSharedRevision(resp,actionId,undoToken,start,(REVISION_LABELS[g]||'Registro')+' · exclusão');return true;
+   data=normalizeData(resp.data);if(isCollaborator())refreshFollowups();rememberSharedRevision(resp,actionId,undoToken,start,(REVISION_LABELS[g]||'Registro')+' · exclusão');return true;
   }catch(e){notify(e.message||'Não foi possível excluir.');return false}
   finally{sharedBusy=false}
  }

@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {PART_OPERATIONS,processParticipation} from './participation-api.mjs';
 import {checkRole,codesConfigured,safeEqual} from './access.mjs';
+import {FOLLOW_WRITES,registerFollowups,managerFollowups,ownFollowups,prepareFollowup,ownerHash} from './followups.mjs';
+import {PUSH_OPERATIONS,processPush,sendFollowPush} from './webpush.mjs';
 import {reportMetrics,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
 export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential'];
 const ALL=[...GROUPS,'history'],general=r=>r==='CEO'||r==='Profissional de SST';
@@ -8,9 +10,9 @@ export const empty=()=>Object.fromEntries(ALL.map(g=>[g,[]]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 export function visible(data,role){
  if(role==='CEO')return {...empty(),confidential:data.confidential,metrics:reportMetrics(data,new Date(),'strategic')};
- if(role==='Profissional de SST')return Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]]));
+ if(role==='Profissional de SST')return {...Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]])),followups:managerFollowups(data,role)};
  const allowed=role==='RH'?['wellbeing','psych','surveys','confidential']:[];
- return Object.fromEntries(ALL.map(g=>[g,allowed.includes(g)?data[g]:[]]));
+ return {...Object.fromEntries(ALL.map(g=>[g,allowed.includes(g)?data[g]:[]])),...(role==='RH'?{followups:managerFollowups(data,role)}:{})};
 }
 function canWrite(role,g){return role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g)||role==='Colaborador'&&['risks','incidents','wellbeing','psych','surveys','confidential'].includes(g)}
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
@@ -158,6 +160,8 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
   try{
    const store=getStore({name:'sst-conecta-v6',consistency:'strong'}),key='registros-v6';
    if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock);
+   if(PUSH_OPERATIONS.includes(b.operation))return json(200,await processPush(store,b,clock));
+   if(b.operation==='follow-read'){if(b.role!=='Colaborador')return json(403,{error:'Área exclusiva do colaborador.'});if(!ownerHash(b.followToken))return json(400,{error:'Identificador de acompanhamento inválido.'});if(typeof store.getRevision==='function'&&b.knownFollowRevision){const rev=await store.getRevision(key)||'empty';if(rev===b.knownFollowRevision)return json(200,{revision:rev,unchanged:true});}const state=await store.getWithMetadata(key);return json(200,{items:ownFollowups(state?.data||empty(),b),revision:state?.etag||'empty'});}
    if(b.operation==='read'){
     // Polling does not download the database (including photos) if its revision is unchanged.
     if(typeof store.getRevision==='function'&&typeof b.knownRevision==='string'&&/^(empty|[0-9a-f-]{36})$/.test(b.knownRevision)){
@@ -167,25 +171,27 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
     return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty'});
    }
-   if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo'].includes(b.operation))return json(400,{error:'Operação inválida.'});
+   if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo',...FOLLOW_WRITES].includes(b.operation))return json(400,{error:'Operação inválida.'});
    for(let tries=0;tries<5;tries++){
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'}),original=state?.data||empty(),now=clock();
     if(Array.isArray(original._recordUndo))original._recordUndo=activeRecordGrants(original,now);
     let result;
     if(b.operation==='confidential-submit')result=prepareConfidentialSubmit(original,b,now);
     else if(b.operation==='confidential-undo')result=prepareConfidentialUndo(original,b,now);
+    else if(FOLLOW_WRITES.includes(b.operation))result=prepareFollowup(original,b,now);
     else if(b.operation==='record-undo')result=prepareRecordUndo(original,b,now);
     else if(['record-change','record-delete'].includes(b.operation))result=prepareRevision(original,b,now);
     else result={next:applyChanges(original,b.changes,b.role)};
     if(!result.unchanged){
+     registerFollowups(original,result.next,b,now);
      if(Array.isArray(result.next._confidentialUndo))result.next._confidentialUndo=activeGrants(result.next,now);
      if(Array.isArray(result.next._recordUndo))result.next._recordUndo=activeRecordGrants(result.next,now);
      validateState(result.next);
     }
-    const response=()=>json(200,{data:visible(result.next,b.role),...(result.receipt?{receipt:result.receipt}:{})});
+    const response=(push)=>json(200,{data:visible(result.next,b.role),...(result.receipt?{receipt:result.receipt}:{}),...(push?{push}:{})});
     if(result.unchanged)return response();
     const saved=await store.setJSON(key,result.next,state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-    if(saved.modified)return response();
+    if(saved.modified){let push;if(FOLLOW_WRITES.includes(b.operation)){try{push=await sendFollowPush(store,result.pushOwner,clock)}catch{push={attempted:0,accepted:0,unavailable:true}}}return response(push);}
    }
    return json(409,{error:'Vários registros sendo enviados. Tente novamente.'});
   }catch(err){return json(err.status||503,{error:err.status?err.message:'Armazenamento compartilhado temporariamente indisponível.'})}

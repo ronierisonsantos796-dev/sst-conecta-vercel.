@@ -10,6 +10,7 @@ elseif not current or current ~= ARGV[2] then
   return 0
 end
 redis.call('HSET', KEYS[1], 'rev', ARGV[3], 'data', ARGV[4])
+if tonumber(ARGV[5]) and tonumber(ARGV[5]) > 0 then redis.call('EXPIRE', KEYS[1], ARGV[5]) end
 return 1
 `;
 const storageError = message => Object.assign(new Error(message),{status:503});
@@ -52,7 +53,7 @@ export function makeRedisStore(env=process.env,fetcher=globalThis.fetch) {
   async setJSON(key,data,options) {
    if(!options?.onlyIfNew&&typeof options?.onlyIfMatch!=='string')throw Error('Gravação sem controle de concorrência.');
    const newRev=randomUUID(),serialized=JSON.stringify(data);
-   const result=await command(['EVAL',CAS,1,'sst-conecta:v1:'+key,options.onlyIfNew?'new':'match',options.onlyIfMatch||'',newRev,serialized]);
+   const result=await command(['EVAL',CAS,1,'sst-conecta:v1:'+key,options.onlyIfNew?'new':'match',options.onlyIfMatch||'',newRev,serialized,String(options.ttlSeconds||0)]);
    if(result!==0&&result!==1)throw storageError('Resposta de gravação inválida.');
    return {modified:result===1,etag:result===1?newRev:undefined};
   }

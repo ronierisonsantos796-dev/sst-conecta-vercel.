@@ -1,9 +1,9 @@
 // Autorização por código de perfil no servidor. Códigos nunca persistem no navegador.
 let sharedMode=false,sharedCode='',sharedBusy=false,sharedTimer=null,sharedError='',sharedRevision='';
 function emptyData(){return {...Object.fromEntries(GROUPS.map(g=>[g,[]])),history:[]}}
-function normalizeData(v){return {...Object.fromEntries([...GROUPS,'history'].map(g=>[g,Array.isArray(v?.[g])?v[g]:[]])),...(v?.metrics?{metrics:v.metrics}:{})}}
+function normalizeData(v){return {...Object.fromEntries([...GROUPS,'history'].map(g=>[g,Array.isArray(v?.[g])?v[g]:[]])),...(v?.metrics?{metrics:v.metrics}:{}),...(Array.isArray(v?.followups)?{followups:v.followups}:{})}}
 async function sharedCall(operation,payload={}){
- const r=await fetch('/api/registros',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,role:user?.role,code:sharedCode,...payload}),signal:AbortSignal.timeout(20000)});
+ const r=await fetch('/api/registros',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,role:user?.role,code:sharedCode,...(user?.role==='Colaborador'?{followToken:getFollowIdentity()?.token}:{}),...payload}),signal:AbortSignal.timeout(20000)});
  let resp;try{resp=await r.json()}catch{throw Error('Servidor compartilhado indisponível. Publique o projeto completo na Vercel.')}
  if(!r.ok)throw Object.assign(Error(resp.error||'Não foi possível sincronizar.'),{status:r.status});return resp;
 }
@@ -18,7 +18,7 @@ async function persistShared(mutator,track=true){
    const id=uid(),undoToken=makeUndoToken(),start=Date.now(),resp=await sharedCall('record-change',{changes,id,undoToken});
    data=normalizeData(resp.data);rememberSharedRevision(resp,id,undoToken,start,revisionLabel(changes));
   }else data=await sharedRequest('commit',changes);
-  sharedError='';return true;
+  sharedError='';if(user?.role==='Colaborador')refreshFollowups();return true;
  }catch(err){data=before;notify(err.message||'Não foi possível salvar no servidor. O registro não foi confirmado.');return false}finally{sharedBusy=false}
 }
 async function refreshShared(){
@@ -68,7 +68,7 @@ async function enterLogin(e){
      if(!localAuthorized(role,code))throw Error('Chave incorreta para este perfil. Verifique a chave de acesso.');
      sharedMode=false;sharedCode='';data=normalizeData(load(KEY,emptyData()));
    }
-   form.querySelector('[name=access]').value='';setProfile({name,role});beginSync();
+   form.querySelector('[name=access]').value='';setProfile({name,role});beginSync();restoreSharedChat();
    const s=requestedSector();if(s&&['Colaborador','Profissional de SST'].includes(role))openForm('risks',{sector:s});
  }catch(err){
    user=null;stopSync();sharedMode=false;sharedCode='';form.querySelector('[name=access]').value='';
