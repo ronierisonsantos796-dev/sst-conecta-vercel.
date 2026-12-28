@@ -10,6 +10,11 @@ function socialAvatarMarkup(avatar,name,klass='social-avatar'){
  const id=socialAvatarOK(avatar)?avatar:'initial';
  return '<span class="'+klass+'" aria-hidden="true">'+(id==='initial'?esc(socialName(name).slice(0,1).toLocaleUpperCase('pt-BR')):'<img src="'+SOCIAL_AVATAR_DATA[id]+'" data-avatar-id="'+id+'" alt="" width="80" height="80">')+'</span>';
 }
+// Identificador estável deste navegador (compartilhado por abas) e da aba
+// (conservado em F5). Não é uma conta nem um identificador de pessoas reais.
+function presenceIdentity(key,storage){try{const saved=storage.getItem(key);if(/^[a-f0-9]{64}$/.test(saved||''))return saved;const fresh=makeUndoToken();storage.setItem(key,fresh);return fresh}catch{return makeUndoToken()}}
+let browserPresenceToken='';
+function browserPresence(){try{const saved=localStorage.getItem('sstConectaBrowserPresence_v1');if(/^[a-f0-9]{64}$/.test(saved||''))return browserPresenceToken=saved}catch{}return browserPresenceToken||(browserPresenceToken=presenceIdentity('sstConectaBrowserPresence_v1',localStorage))}
 function getSocialIdentity(){
  if(!user)return null;if(socialIdentity)return socialIdentity;
  const key='sstConectaSocial_'+encodeURIComponent(user.role+'|'+user.name.trim().toLocaleLowerCase('pt-BR'));
@@ -25,7 +30,7 @@ function updateSocialHeader(){
   const txt=!sharedMode?'Modo local':socialOnline===null?'Online: —':socialOnline+' online';
   if(status.textContent!==txt)status.textContent=txt;
   status.classList?.toggle('connected',sharedMode&&socialOnline!==null);
-  status.setAttribute?.('title',!sharedMode?'Não há comunicação entre dispositivos no modo local.':socialOnline===null?'Contagem ainda não confirmada pelo servidor.':'Sessões ativas nos últimos 2 minutos (contagem aproximada).');
+  status.setAttribute?.('title',!sharedMode?'Não há comunicação entre dispositivos no modo local.':socialOnline===null?'Contagem ainda não confirmada pelo servidor.':'Navegadores ativos nos últimos 2 minutos (contagem aproximada).');
  }
 }
 function chooseSocialAvatar(id){
@@ -48,7 +53,7 @@ function openSocialProfile(){
 }
 async function socialCall(op,extra={}){
  const identity=getSocialIdentity();
- const res=await fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({operation:op,role:user.role,code:sharedCode,presenceToken:socialPresenceToken,actorToken:identity.token,...extra}),signal:AbortSignal.timeout(15000)});
+ const res=await fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({operation:op,role:user.role,code:sharedCode,presenceToken:socialPresenceToken,deviceToken:browserPresence(),actorToken:identity.token,...extra}),signal:AbortSignal.timeout(15000)});
  let j;try{j=await res.json()}catch{throw Error('Chat online ainda não disponível. Publique os arquivos atualizados na Vercel.')}
  if(!res.ok)throw Object.assign(Error(j?.error||'Comunicação temporariamente indisponível.'),{status:res.status});
  if(j?.apiVersion!==1)throw Error('Servidor de comunicação incompatível. Atualize a Vercel.');
@@ -57,12 +62,12 @@ async function socialCall(op,extra={}){
 function stopSocial(){
  // Encerramento é best effort; se a rede cair, a sessão expira em 120 s.
  if(user&&sharedMode&&socialPresenceToken){
-  try{fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({operation:'social-leave',role:user.role,code:sharedCode,presenceToken:socialPresenceToken})}).catch(()=>{})}catch{}
+  try{fetch('/api/social',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({operation:'social-leave',role:user.role,code:sharedCode,presenceToken:socialPresenceToken,deviceToken:browserPresence()})}).catch(()=>{})}catch{}
  }
  resetMessageInbox();socialEpoch++;if(socialTimer)clearInterval(socialTimer);socialTimer=null;socialIdentity=null;socialPresenceToken='';socialBusy=false;socialSending=false;socialMounted=false;socialOnline=null;socialError='';socialMessages=[];socialMessageSignature='';socialPending=null;socialTick=0;socialMutation=0;
 }
 function startSocial(){
- if(!user)return;getSocialIdentity();socialPresenceToken=makeUndoToken();updateSocialHeader();
+ if(!user)return;getSocialIdentity();socialPresenceToken=presenceIdentity('sstConectaTabPresence_v1',sessionStorage);updateSocialHeader();
  if(!sharedMode)return;
  refreshSocial();
  socialTimer=setInterval(()=>refreshSocial(),15000);
@@ -117,7 +122,7 @@ function socialMessageMarkup(m){
 function updateSocialView(scroll=false){
  if(!user||page!=='social'||!socialMounted)return;
  if(!document.hidden)markMessageRead('general','',socialMessages.filter(m=>!m.mine));
- const status=$('#social-room-status');if(status)status.textContent=!sharedMode?'Modo local · o chat requer o acesso compartilhado':socialError?socialError:socialOnline===null?'Conectando…':socialOnline+' sessões online no aplicativo';
+ const status=$('#social-room-status');if(status)status.textContent=!sharedMode?'Modo local · o chat requer o acesso compartilhado':socialError?socialError:socialOnline===null?'Conectando…':socialOnline+' navegador(es) online no aplicativo';
  const list=$('#social-list'),thread=$('#social-thread');if(!list||!thread)return;
  const signature=JSON.stringify(socialMessages)+'|'+(sharedMode?'shared':'local')+'|'+(socialOnline===null?'pending':'ready');
  if(signature!==socialMessageSignature){

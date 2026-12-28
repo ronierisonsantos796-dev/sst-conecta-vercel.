@@ -1,4 +1,4 @@
-// Autorização por código de perfil no servidor. Códigos nunca persistem no navegador.
+// Autorização por PIN no servidor. Só a sessão assinada e temporária (não o PIN) é mantida na aba.
 let sharedMode=false,sharedCode='',sharedBusy=false,sharedTimer=null,sharedError='',sharedRevision='';
 function emptyData(){return {...Object.fromEntries(GROUPS.map(g=>[g,[]])),history:[]}}
 function normalizeData(v){return {...Object.fromEntries([...GROUPS,'history'].map(g=>[g,Array.isArray(v?.[g])?v[g]:[]])),...(v?.metrics?{metrics:v.metrics}:{}),...(Array.isArray(v?.followups)?{followups:v.followups}:{})}}
@@ -47,6 +47,33 @@ function requestedSector(){try{const s=new URLSearchParams(location.search).get(
 const LOCAL_PINS=Object.freeze({'CEO':'123','RH':'456','Profissional de SST':'789'});
 const LOGIN_ROLES=Object.freeze(['CEO','RH','Profissional de SST','Colaborador']);
 function localAuthorized(role,code){return LOGIN_ROLES.includes(role)&&(role==='Colaborador'||(Object.hasOwn(LOCAL_PINS,role)&&String(code)===LOCAL_PINS[role]))}
+const PROFILE_PREF='sstConectaLastProfile_v1',SESSION_KEY='sstConectaSession_v1';
+const sessionTokenOK=x=>typeof x==='string'&&/^s1\.\d{13}\.[a-f0-9]{48}\.[a-f0-9]{64}$/.test(x);
+function profileValid(p){return p&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=40&&LOGIN_ROLES.includes(p.role)&&['local','shared'].includes(p.mode)}
+function readLoginSession(){try{const s=JSON.parse(sessionStorage.getItem(SESSION_KEY));return profileValid(s)&&s.mode==='shared'&&(s.role==='Colaborador'||sessionTokenOK(s.session))?s:null}catch{return null}}
+function clearLoginSession(){try{sessionStorage.removeItem(SESSION_KEY)}catch{}}
+function rememberLoginProfile(name,role,mode){try{localStorage.setItem(PROFILE_PREF,JSON.stringify({name,role,mode}))}catch{}}
+function prefillLastProfile(){const p=load(PROFILE_PREF,null);if(!profileValid(p)||requestedSector())return;const f=$('#login-form');f.querySelector('[name=name]').value=p.name;f.querySelector('[name=role]').value=p.role;f.querySelector('[name=mode]').value=p.mode}
+function rememberActiveSession(){
+ if(!user||!sharedMode||user.role!=='Colaborador'&&!sessionTokenOK(sharedCode))return;
+ try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({name:user.name,role:user.role,mode:'shared',session:user.role==='Colaborador'?'':sharedCode,page,thread:page==='direct'&&isSST()?dmSelected:''}))}catch{}
+}
+async function restoreLoginSession(){
+ const s=readLoginSession();if(!s||requestedSector())return false;
+ const f=$('#login-form'),b=f.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='Restaurando sua sessão…';
+ try{
+  sharedRevision='';sharedMode=true;sharedCode=s.session||'';user={name:s.name,role:s.role};
+  data=await sharedRequest('read');
+  setProfile({name:s.name,role:s.role});beginSync();
+  if(s.page==='direct'&&isSST()&&typeof s.thread==='string')dmSelected=s.thread;
+  if(allowed(s.page))go(s.page);
+  rememberActiveSession();$('#login-error').textContent='';return true;
+ }catch(e){
+  user=null;sharedCode='';sharedMode=false;stopSync();clearLoginSession();
+  prefillLastProfile();updateLoginMode();$('#login-error').textContent='Não foi possível restaurar a sessão. Entre novamente com o mesmo nome e PIN.';
+  return false;
+ }finally{b.disabled=false}
+}
 function updateLoginMode(){
  const form=$('#login-form'),mode=form.querySelector('[name=mode]'),role=form.querySelector('[name=role]'),code=form.querySelector('[name=access]'),wrap=$('#access-wrap'),online=mode.value==='shared',required=Object.hasOwn(LOCAL_PINS,role.value);
  wrap.hidden=!required;code.required=required;code.value='';
@@ -58,17 +85,17 @@ function updateLoginMode(){
 }
 async function enterLogin(e){
  e.preventDefault();
- const form=e.target,f=new FormData(form),name=String(f.get('name')||'Visitante').trim()||'Visitante',role=String(f.get('role')),mode=f.get('mode'),code=String(f.get('access')||''),b=form.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='';
+ const form=e.target,f=new FormData(form),name=String(f.get('name')||'Visitante').trim().slice(0,40)||'Visitante',role=String(f.get('role')),mode=f.get('mode'),code=String(f.get('access')||''),b=form.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='';
  try{
    if(!LOGIN_ROLES.includes(role)||!['local','shared'].includes(mode))throw Error('Selecione um perfil e modo válidos.');
    if(mode==='shared'){
      if(role!=='Colaborador'&&!/^[0-9]{3}$/.test(code))throw Error('Informe o PIN de 3 dígitos do perfil.');
-     sharedRevision='';sharedMode=true;sharedCode=role==='Colaborador'?'':code;user={name,role};data=await sharedRequest('read');
+     sharedRevision='';sharedMode=true;sharedCode=role==='Colaborador'?'':code;user={name,role};const response=await sharedCall('read',{requestSession:true});sharedRevision=response.revision||'';data=normalizeData(response.data);if(sessionTokenOK(response.session))sharedCode=response.session;
    }else{
      if(!localAuthorized(role,code))throw Error('Chave incorreta para este perfil. Verifique a chave de acesso.');
      sharedMode=false;sharedCode='';data=normalizeData(load(KEY,emptyData()));
    }
-   form.querySelector('[name=access]').value='';setProfile({name,role});beginSync();restoreSharedChat();
+   form.querySelector('[name=access]').value='';setProfile({name,role});rememberLoginProfile(name,role,mode);rememberActiveSession();beginSync();restoreSharedChat();
    const s=requestedSector();if(s&&['Colaborador','Profissional de SST'].includes(role))openForm('risks',{sector:s});
  }catch(err){
    user=null;stopSync();sharedMode=false;sharedCode='';form.querySelector('[name=access]').value='';
