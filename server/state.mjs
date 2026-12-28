@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {PART_OPERATIONS,processParticipation} from './participation-api.mjs';
-import {checkRole,codesConfigured,safeEqual} from './access.mjs';
+import {checkRole,codesConfigured,safeEqual,issueSession} from './access.mjs';
 import {FOLLOW_WRITES,registerFollowups,managerFollowups,ownFollowups,prepareFollowup,ownerHash} from './followups.mjs';
 import {PUSH_OPERATIONS,processPush,sendFollowPush} from './webpush.mjs';
 import {reportMetrics,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
@@ -156,7 +156,7 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
   if(!codesConfigured(env))return json(503,{error:'Modo compartilhado não configurado: defina os três PINs de perfil distintos (3 números cada) no servidor.'});
   if(Number(req.headers.get('content-length')||0)>3_000_000)return json(413,{error:'Registro muito grande.'});
   let b;try{const raw=await req.text();if(Buffer.byteLength(raw)>3_000_000)return json(413,{error:'Registro muito grande.'});b=JSON.parse(raw)}catch{return json(400,{error:'Dados inválidos.'})}
-  if(!checkRole(b?.role,b?.code,env))return json(401,{error:'Código de acesso incorreto para este perfil.'});
+  if(!checkRole(b?.role,b?.code,env,clock()))return json(401,{error:'Código de acesso incorreto para este perfil.'});
   try{
    const store=getStore({name:'sst-conecta-v6',consistency:'strong'}),key='registros-v6';
    if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock);
@@ -169,7 +169,8 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
      if(revision===b.knownRevision)return json(200,{unchanged:true,revision});
     }
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
-    return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty'});
+    const session=b.requestSession===true?issueSession(b.role,b.code,env,clock()):null;
+    return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty',...(session?{session}: {})});
    }
    if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo',...FOLLOW_WRITES].includes(b.operation))return json(400,{error:'Operação inválida.'});
    for(let tries=0;tries<5;tries++){

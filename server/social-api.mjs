@@ -20,25 +20,35 @@ const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{12,80}$/.test(x);
 const clean=(x,max,field)=>{if(typeof x!=='string')throw fail(field+' inválido(a).');const v=x.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim();if(!v||v.length>max)throw fail(field+' deve ter entre 1 e '+max+' caracteres.');return v};
 const recent=(rows,now)=>rows.filter(x=>Number.isFinite(x.at)&&x.at>now-CHAT_AGE).slice(-CHAT_LIMIT);
 const active=(rows,now)=>rows.filter(x=>Number.isFinite(x.seen)&&x.seen>now-ONLINE_TTL);
+const onlineCount=members=>new Set(members.map(x=>x.device||x.id)).size;
 function messageView(rows,actor,now){return recent(rows,now).map(x=>({id:x.id,at:x.at,name:x.name,avatar:x.avatar,text:x.text,mine:x.actor===actor}))}
 
 async function presence(store,b,now,leaving=false){
  if(!tokenOK(b.presenceToken))throw fail('Sessão inválida.');
  const id=actorHash('presence',b.role,b.presenceToken);
+ const device=tokenOK(b.deviceToken)?actorHash('device','browser',b.deviceToken):id;
+ // Redis processa batimentos e contagem atomicamente, inclusive entradas
+ // simultâneas. O caminho CAS permanece para adaptadores legados de teste.
+ if(typeof store.updatePresence==='function'){
+  const count=await store.updatePresence({now,ttl:ONLINE_TTL,minHeartbeat:HEARTBEAT_MIN,limit:PRESENCE_LIMIT,device,id,leaving});
+  if(count===-1)throw fail('Limite de sessões da demonstração alcançado. Tente mais tarde.',429);
+  return count;
+ }
+
  for(let tries=0;tries<7;tries++){
   const state=await store.getWithMetadata(PRESENCE_KEY);
   const original=Array.isArray(state?.data?.members)?state.data.members:[];
   const members=active(original,now),own=members.find(x=>x.id===id);
   // Só registra batimentos necessários, mesmo enquanto o chat é atualizado.
-  if(leaving&&!own)return members.length;
-  if(!leaving&&own&&now-own.seen<HEARTBEAT_MIN)return members.length;
+  if(leaving&&!own)return onlineCount(members);
+  if(!leaving&&own&&own.device===device&&now-own.seen<HEARTBEAT_MIN)return onlineCount(members);
   const next=members.filter(x=>x.id!==id);
   if(!leaving){
    if(next.length>=PRESENCE_LIMIT)throw fail('Limite de sessões da demonstração alcançado. Tente mais tarde.',429);
-   next.push({id,seen:now});
+   next.push({id,device,seen:now});
   }
   const saved=await store.setJSON(PRESENCE_KEY,{members:next},state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-  if(saved.modified)return next.length;
+  if(saved.modified)return onlineCount(next);
  }
  throw fail('Muitas conexões simultâneas. Tente novamente.',409);
 }
@@ -108,7 +118,7 @@ export function socialHandler(getStore,env=process.env,clock=Date.now){
    const raw=await req.text();if(Buffer.byteLength(raw)>16000)return json(413,{error:'Dados muito grandes.'});b=JSON.parse(raw);
    if(!b||typeof b!=='object'||Array.isArray(b))return json(400,{error:'Dados inválidos.'});
   }catch{return json(400,{error:'Dados inválidos.'})}
-  if(!checkRole(b.role,b.code,env))return json(401,{error:'PIN de perfil incorreto.'});
+  if(!checkRole(b.role,b.code,env,clock()))return json(401,{error:'PIN de perfil incorreto.'});
   try{return json(200,await (CALL_OPERATIONS.includes(b.operation)?processCalls(getStore(),b,clock,env):processSocial(getStore(),b,clock)))}
   catch(e){return json(e.status||503,{error:e.status?e.message:'Comunicação temporariamente indisponível.'})}
  };
