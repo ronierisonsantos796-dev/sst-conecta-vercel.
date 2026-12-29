@@ -1,8 +1,7 @@
 // Local and shared participant identity. This is a demo device key, not employee authentication.
 const PART_LOCAL_KEY='sstConectaParticipation_v1';
-let partView=null,partBusy=false,partError='',partEpoch=0,partIdentity=null,clockTicker=null,partTransport=null;
+let partView=null,partBusy=false,partError='',partEpoch=0,partIdentity=null,partTransport=null;
 const partTime=t=>new Date(t).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'medium'});
-const partClockTime=t=>new Date(t).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function getPartIdentity(){
  if(!user||isCEO())throw Error('Perfil somente de consulta.');
  if(partIdentity)return partIdentity;
@@ -15,32 +14,26 @@ function getPartIdentity(){
  return partIdentity;
 }
 function resetParticipation(){
- partEpoch++;partTransport=null;partIdentity=null;partView=null;partError='';partBusy=false;stopClockTicker();
+ partEpoch++;partTransport=null;partIdentity=null;partView=null;partError='';partBusy=false;
 }
-function stopClockTicker(){if(clockTicker){clearInterval(clockTicker);clockTicker=null}}
-function updateClockTicker(){
- stopClockTicker();
- if(page==='clock'&&user&&allowed('clock')){
-  const tick=()=>{const el=$('#clock-now');if(el)el.textContent=partClockTime(Date.now())};
-  tick();clockTicker=setInterval(tick,1000);
- }
-}
-function partLocalState(){const v=load(PART_LOCAL_KEY,null);return v&&Array.isArray(v.scores)&&Array.isArray(v.marks)?v:emptyParticipation()}
+function partLocalState(){const v=load(PART_LOCAL_KEY,null);return v&&Array.isArray(v.scores)?v:emptyParticipation()}
 function localPartRead(){const identity=getPartIdentity();return participationView(partLocalState(),identity.token,user.role)}
 function partViewSignature(v){if(!v)return '';const {now,...rest}=v;return JSON.stringify(rest)}
 // Detect backend version via a read-only handshake. Never retry a write on another route.
-const PART_DEPLOY_ERROR='O servidor de ponto e ranking não está disponível. Confira a implantação completa na Vercel e a configuração do banco compartilhado.';
+const PART_DEPLOY_ERROR='O servidor de ranking não está disponível. Confira a implantação completa na Vercel e a configuração do banco compartilhado.';
 async function partHttp(route,operation,payload={}){
  const r=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,role:user?.role,code:sharedCode,...payload}),signal:AbortSignal.timeout(20000)});
  let j;try{j=await r.json()}catch{throw Object.assign(Error(PART_DEPLOY_ERROR),{missing:true,status:r.status})}
  if(!r.ok){
   const missing=[404,405].includes(r.status)||(r.status===400&&/opera[cç][aã]o inv[aá]lida/i.test(j.error||''));
-  throw Object.assign(Error(missing?PART_DEPLOY_ERROR:j.error||'Não foi possível sincronizar ponto e ranking.'),{missing,status:r.status});
+  throw Object.assign(Error(missing?PART_DEPLOY_ERROR:j.error||'Não foi possível sincronizar ranking.'),{missing,status:r.status});
  }
- if(!j.participation||!Array.isArray(j.participation.myMarks)||!Array.isArray(j.participation.ranking))throw Object.assign(Error(PART_DEPLOY_ERROR),{missing:true});
- return j;
+ if(!j.participation||!Array.isArray(j.participation.myScore)||!Array.isArray(j.participation.ranking))throw Object.assign(Error(PART_DEPLOY_ERROR),{missing:true});
+ const {ranking,myScore,personalRank,now}=j.participation;
+ return {...j,participation:{ranking,myScore,personalRank,now}};
 }
 async function partCall(operation,payload={}){
+ if(!['part-read','part-score','part-undo'].includes(operation)||operation==='part-undo'&&payload.group!=='scores')throw Error('Recurso desativado.');
  if(!partTransport){
   const probe={actorToken:payload.actorToken};
   let found;
@@ -57,7 +50,7 @@ async function partCall(operation,payload={}){
  catch(e){if(e.missing)partTransport=null;throw e}
 }
 async function refreshParticipation(){
- if(!user||isCEO()||!['game','clock'].includes(page)||partBusy||dialog.open||document.hidden)return;
+ if(!user||isCEO()||page!=='game'||partBusy||dialog.open||document.hidden)return;
  const epoch=partEpoch;
  try{
   const identity=getPartIdentity();
@@ -66,17 +59,17 @@ async function refreshParticipation(){
   if(epoch!==partEpoch)return;
   const changed=partViewSignature(partView)!==partViewSignature(j.participation)||!!partError;
   partView=j.participation;partError='';
-  if(changed&&['game','clock'].includes(page)&&!dialog.open)render();
- }catch(e){if(epoch===partEpoch){const msg=e.message||'Não foi possível carregar os registros.';if(partError!==msg){partError=msg;if(['game','clock'].includes(page)&&!dialog.open)render()}}}
+  if(changed&&page==='game'&&!dialog.open)render();
+ }catch(e){if(epoch===partEpoch){const msg=e.message||'Não foi possível carregar os registros.';if(partError!==msg){partError=msg;if(page==='game'&&!dialog.open)render()}}}
  finally{if(epoch===partEpoch)partBusy=false}
 }
 function enterParticipationPage(){
- if(!['game','clock'].includes(page)){stopClockTicker();return}
+ if(page!=='game')return
  if(!sharedMode){try{partView=localPartRead()}catch(e){partError=e.message}render()}
  else refreshParticipation();
- updateClockTicker();
 }
 async function submitParticipation(operation,payload){
+ if(!['part-score','part-undo'].includes(operation)||operation==='part-undo'&&payload.group!=='scores')return false;
  if(!user||isCEO()||partBusy){notify('Aguarde a sincronização e tente novamente.');return false}
  const epoch=partEpoch,identity=getPartIdentity(),body={operation,actorToken:identity.token,alias:identity.alias,...payload};
  partBusy=true;
@@ -96,7 +89,7 @@ async function submitParticipation(operation,payload){
 function openPartAlias(){
  if(!user||isCEO())return;
  const identity=getPartIdentity();
- showDialog('Apelido da demonstração',notice('Use um apelido fictício, não seu nome completo ou matrícula. Ele aparece no ranking e nas marcações de ponto.')+'<form id="part-alias-form" class="list"><label>Apelido fictício<input name="alias" required minlength="2" maxlength="24" value="'+esc(identity.alias)+'"></label><p id="part-alias-error" class="form-error" role="alert"></p><button type="submit" class="primary">Salvar apelido</button></form>');
+ showDialog('Apelido da demonstração',notice('Use um apelido fictício, não seu nome completo ou matrícula. Ele aparece no ranking.')+'<form id="part-alias-form" class="list"><label>Apelido fictício<input name="alias" required minlength="2" maxlength="24" value="'+esc(identity.alias)+'"></label><p id="part-alias-error" class="form-error" role="alert"></p><button type="submit" class="primary">Salvar apelido</button></form>');
  $('#part-alias-form').onsubmit=e=>{e.preventDefault();try{identity.alias=partAlias(new FormData(e.target).get('alias'));localStorage.setItem(identity.key,JSON.stringify({token:identity.token,alias:identity.alias}));dialog.close();render()}catch(err){$('#part-alias-error').textContent=err.message}};
 }
 function partStatus(){return partError?notice(esc(partError)+' '+button('Tentar novamente','part-refresh','','secondary'),true):!partView&&sharedMode?notice('Carregando dados compartilhados…'):''}
@@ -121,27 +114,8 @@ async function publishMission(){
  }
  mission.publishing=false;if(gameState===mission&&page==='game')render();
 }
-function clockPage(){
- if(!allowed('clock'))return '';
- const identity=getPartIdentity(),v=partView,own=v?.myMarks||[],last=v?.lastAction||'';
- const next=partNextAction(last),state=!last||last==='Saída'?'Fora do expediente':last==='Início do intervalo'?'Em intervalo':'Em expediente';
- const actions=PART_ACTIONS.map((a,i)=>button(['Registrar entrada','Iniciar intervalo','Retornar do intervalo','Registrar saída'][i],'clock-mark','data-action="'+esc(a)+'" '+(!v||!next.includes(a)?'disabled':''),next.includes(a)?'primary':'secondary')).join('');
- const rows=own.map((x,i)=>[esc(x.action),esc(partTime(x.at)),i===0?partUndoButton(x,'marks'):'—']);
- return heading('Registro de ponto','Simule entrada, intervalo, retorno e saída.',button('Alterar apelido','part-alias','','secondary')+button('Atualizar','part-refresh','','secondary'))+
- notice('Registro demonstrativo. Não é um sistema oficial de ponto, folha de pagamento ou controle de jornada. Use somente apelidos e situações fictícias.',true)+partStatus()+
- '<div class="clock-hero"><div><span>Horário de Brasília</span><strong id="clock-now">'+partClockTime(Date.now())+'</strong><small>'+esc(new Date().toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'full'}))+'</small></div><div><span>Participante</span><b>'+esc(identity.alias)+'</b><small>'+esc(v?state:'Aguardando dados')+'</small></div></div>'+
- panel('Bater ponto','<div class="clock-actions">'+actions+'</div>',sharedMode?'Horário confirmado pelo servidor no momento do registro.':'Horário do seu dispositivo · modo local.')+
- panel('Minhas marcações',table(['Tipo','Data e hora','Ações'],rows),'Até 50 marcações recentes. A última pode ser desfeita durante 2 minutos.')+
- (isRH()?panel('Marcações da equipe',table(['Apelido fictício','Código','Tipo','Data e hora'],(v?.teamMarks||[]).map(x=>[esc(x.alias),esc(x.code.toUpperCase()),esc(x.action),esc(partTime(x.at))])),'Visão de RH · até 150 registros recentes.'): '');
-}
-async function markClock(action){
- if(!allowed('clock')||!PART_ACTIONS.includes(action)||!partNextAction(partView?.lastAction).includes(action))return;
- const id=uid();
- if(await submitParticipation('part-clock',{id,action})){notify('Ponto registrado: '+action+'.');render()}
- else render();
-}
 function confirmPartUndo(id,group){
- if(!['scores','marks'].includes(group)||!user||isCEO())return;
- showDialog('Desfazer registro', '<p>Deseja retirar este '+(group==='marks'?'registro de ponto':'resultado do ranking')+'?</p><div class="dialog-actions"><button type="button" class="secondary" data-cmd="close">Cancelar</button><button id="confirm-part-undo" type="button" class="danger">Desfazer</button></div>');
+ if(group!=='scores'||!user||isCEO())return;
+ showDialog('Desfazer registro', '<p>Deseja retirar este resultado do ranking?</p><div class="dialog-actions"><button type="button" class="secondary" data-cmd="close">Cancelar</button><button id="confirm-part-undo" type="button" class="danger">Desfazer</button></div>');
  $('#confirm-part-undo').onclick=async()=>{const b=$('#confirm-part-undo');b.disabled=true;if(await submitParticipation('part-undo',{id,group})){if(group==='scores'&&gameState?.id===id){gameState.published=false;gameState.withdrawn=true;}dialog.close();render();notify('Registro desfeito.')}else b.disabled=false};
 }

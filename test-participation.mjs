@@ -23,33 +23,27 @@ assert.equal((await req('Colaborador',a,'part-score',{id:'score-0004',alias:'Alf
 assert.equal((await req('Colaborador',a,'part-undo',{id:'score-0003',group:'scores'})).status,403);
 assert.equal((await req('Colaborador',b,'part-undo',{id:'score-0003',group:'scores'})).status,200);
 assert.equal((await req('Colaborador',a,'part-read')).participation.ranking[1].score,800);
-assert.equal((await req('Colaborador',a,'part-clock',{id:'mark-00001',alias:'Alfa',action:'Saída'})).status,409);
-const mark=async(token,id,action)=>req('Colaborador',token,'part-clock',{id,alias:token===a?'Alfa':'Beta',action});
-assert.equal((await mark(a,'mark-00001','Entrada')).status,200);
-assert.equal((await mark(a,'mark-00002','Entrada')).status,409);
-assert.equal((await mark(a,'mark-00003','Início do intervalo')).status,200);
-assert.equal((await mark(a,'mark-00004','Fim do intervalo')).status,200);
-assert.equal((await mark(a,'mark-00005','Saída')).status,200);
-assert.equal((await mark(b,'mark-00006','Entrada')).status,200);
-assert.equal((await req('Colaborador',a,'part-read')).participation.myMarks.length,4);
-assert.equal((await req('Colaborador',a,'part-read')).participation.teamMarks.length,0);
-assert.equal((await req('RH',c,'part-read')).participation.teamMarks.length,5);
-assert.equal((await req('Profissional de SST',c,'part-read')).participation.teamMarks.length,0);
-assert.equal((await req('Colaborador',a,'part-undo',{id:'mark-00003',group:'marks'})).status,409);
-assert.equal((await req('Colaborador',a,'part-undo',{id:'mark-00005',group:'marks'})).status,200);
-assert.equal((await req('Colaborador',a,'part-read')).participation.lastAction,'Fim do intervalo');
-now+=120000;
-assert.equal((await req('Colaborador',a,'part-undo',{id:'mark-00004',group:'marks'})).status,410);
-// The new dedicated endpoint uses exactly the same store and records.
+// Old attendance data is kept intact, private, and cannot be modified.
+const legacy=[{id:'old-mark-001',actor:'legacy',alias:'Arquivo antigo',at:now,action:'Entrada'}];
+const archived=stores.get('participacao-v1');archived.data.marks=structuredClone(legacy);
 const direct=participationHandler(()=>store,env,()=>now);
 async function directReq(role,actorToken,operation,extra={}){const r=await direct(new Request('https://demo.test/api/participacao',{method:'POST',body:JSON.stringify({role,code:roles[role],actorToken,operation,...extra})}));return {status:r.status,...await r.json()}}
-const prior=await directReq('Colaborador',a,'part-read');assert.equal(prior.status,200);assert.equal(prior.apiVersion,2);assert.equal(prior.participation.myMarks.length,3);
-const newMark=await directReq('Colaborador',a,'part-clock',{id:'new-api-001',alias:'Alfa',action:'Saída'});assert.equal(newMark.status,200);
-assert.equal((await req('Colaborador',a,'part-read')).participation.lastAction,'Saída');
-assert.equal((await directReq('CEO',a,'part-read')).status,403);
+for(const call of [req,directReq]){
+ for(const role of ['Colaborador','RH','Profissional de SST']){
+  const r=await call(role,a,'part-read');assert.equal(r.status,200);
+  for(const field of ['myMarks','teamMarks','lastAction','marks'])assert(!(field in r.participation));
+  assert(!JSON.stringify(r).includes('Arquivo antigo'));
+  assert.equal((await call(role,a,'part-clock',{id:'new-mark-001',alias:'Alfa',action:'Entrada'})).status,410);
+  assert.equal((await call(role,a,'part-undo',{id:'old-mark-001',group:'marks'})).status,410);
+ }
+ assert.equal((await call('CEO',a,'part-read')).status,403);
+}
+assert.equal((await directReq('Colaborador',a,'part-score',{id:'score-new-001',alias:'Alfa',answers:good})).status,200);
+assert.deepEqual(stores.get('participacao-v1').data.marks,legacy);
+now+=120000;
+assert.equal((await req('Colaborador',a,'part-undo',{id:'score-new-001',group:'scores'})).status,410);
 assert.equal((await directReq('Colaborador',a,'bad-op')).status,400);
 assert.equal((await directReq('Colaborador','bad','part-read')).status,400);
-assert.equal((await directReq('RH',c,'part-read')).participation.teamMarks.length,5);
 assert.equal((await req('CEO',a,'read')).data.metrics.total,0);
 assert(!stores.has('registros-v6'));assert(stores.has('participacao-v1'));
-console.log('OK: classificação por melhor pontuação e empate, dois dispositivos, validação de respostas, privacidade, ponto sequencial, horário servidor, undo e base SST intacta.');
+console.log('OK: classificação por melhor pontuação e empate, dois dispositivos, validação de respostas, privacidade, ponto desativado, histórico preservado, undo e base SST intacta.');

@@ -4,11 +4,10 @@ export const CHANNEL_STATUSES=['Recebido','Em análise','Encerrado'];
 export function reportMetrics(d,now=new Date(),scope='technical'){
  const a=g=>Array.isArray(d[g])?d[g]:[], count=(g,k,labels)=>labels.map(l=>[l,a(g).filter(x=>x[k]===l).length]);
  const strategic=scope==='strategic';
- const groups=[['risks','Riscos'],['incidents','Ocorrências'],['wellbeing','Bem-estar'],['psych','Percepções psicossociais'],['surveys','Questionários psicossociais'],...(!strategic?[['epis','Mov. EPIs'],['trainings','Capacitações']]:[])];
+ const groups=[['risks','Riscos'],['incidents','Ocorrências'],['wellbeing','Bem-estar'],['psych','Percepções psicossociais'],['surveys','Questionários psicossociais'],...(!strategic?[['trainings','Capacitações']]:[])];
  const totals=groups.map(([g,l])=>[l,a(g).length]),months=[];
  for(let i=5;i>=0;i--){const x=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-i,1)),k=x.toISOString().slice(0,7);months.push([k,0,0,0])}
  for(const [g] of groups)for(const x of a(g)){const raw=String(x.date||''),m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/),key=m?m[3]+'-'+m[2]:raw.slice(0,7);const row=months.find(y=>y[0]===key);if(row){row[1]++;if(g==='risks')row[2]++;if(g==='incidents')row[3]++}}
- const n=x=>Number.isFinite(Number(x))?Math.max(0,Number(x)):0,entries=a('epis').filter(x=>x.type==='Entrada').reduce((s,x)=>s+n(x.quantity),0),deliveries=a('epis').filter(x=>x.type==='Entrega').reduce((s,x)=>s+n(x.quantity),0);
  const surveyed=a('surveys').length;
  return {scope:strategic?'strategic':'technical',totals,total:totals.reduce((s,x)=>s+x[1],0),openRisks:a('risks').filter(x=>x.status!=='Concluído').length,openHighRisks:a('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length,
  riskStatus:count('risks','status',['Aberto','Em andamento','Concluído']),riskPriority:count('risks','priority',['Alta','Média','Baixa']),riskCategory:count('risks','category',['Acidente','Físico','Químico','Biológico','Ergonômico','Psicossocial','Outro']),
@@ -16,6 +15,33 @@ export function reportMetrics(d,now=new Date(),scope='technical'){
  incidents:count('incidents','type',['Acidente','Incidente','Quase acidente']),
  wellbeing:count('wellbeing','mood',['Bem','Regular','Precisa de atenção']),psych:count('psych','level',['Adequado','Atenção','Prioritário']),surveyed,
  factors:['Carga e ritmo','Autonomia','Apoio da liderança','Convivência e respeito','Clareza de funções','Pausas e recuperação'].map((l,i)=>[l,a('surveys').filter(x=>Number(x.answers?.[i])>=1&&Number(x.answers?.[i])<=2).length]),
- ...(!strategic?{epis:[['Unidades em estoque',Math.max(0,entries-deliveries)],['Unidades entregues',deliveries]],trainings:count('trainings','type',['Treinamento','DDS'])}:{}),
+ ...(!strategic?{trainings:count('trainings','type',['Treinamento','DDS'])}:{}),
  months:months.map(([m,v])=>[m.slice(5)+'/'+m.slice(0,4),v]),trend:months.map(([m,_,risks,occurrences])=>[m.slice(5)+'/'+m.slice(0,4),risks,occurrences]),channel:{total:a('confidential').length,status:count('confidential','status',CHANNEL_STATUSES)}};
+}
+
+// A ferramenta de tendências do assistente recebe somente contagens.
+// RH: participação em bem-estar/psicossocial, sem respostas ou classificações individuais.
+// SST: volumes de riscos e ocorrências, sem descrições ou registros confidenciais.
+export function assistantMetrics(d,role,now=new Date()){
+ if(!['RH','Profissional de SST'].includes(role))return null;
+ const rh=role==='RH',groups=rh?[['wellbeing','Avaliações de bem-estar'],['psych','Percepções psicossociais'],['surveys','Questionários psicossociais']]:[['risks','Comunicações de risco'],['incidents','Ocorrências']];
+ const records=g=>Array.isArray(d?.[g])?d[g]:[];
+ const totals=groups.map(([g,label])=>[label,records(g).length]);
+ const months=Array.from({length:6},(_,i)=>[new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-5+i,1)).toISOString().slice(0,7),0]);
+ for(const [g] of groups)for(const x of records(g)){
+  const raw=String(x.date||''),m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/),key=m?m[3]+'-'+m[2]:raw.slice(0,7);
+  const row=months.find(y=>y[0]===key);if(row)row[1]++;
+ }
+ const result={scope:rh?'RH · participação em bem-estar e psicossocial':'SST · riscos e ocorrências',totals,total:totals.reduce((sum,x)=>sum+x[1],0),months};
+ if(!rh){result.openRisks=records('risks').filter(x=>x.status!=='Concluído').length;result.highOpenRisks=records('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length}
+ return result;
+}
+export function assistantTrendSummary(m){
+ if(!m)return 'A análise de indicadores está disponível apenas para RH e SST, nos respectivos escopos.';
+ if(!m.total)return 'Ainda não há registros no escopo '+m.scope+'. Não é possível identificar tendências. Os indicadores serão preenchidos conforme os registros forem enviados.';
+ const months=m.months.map(([k,v])=>k.slice(5)+'/'+k.slice(0,4)+': '+v);
+ const compare=m.months.slice(-3,-1),[first,last]=compare;
+ let conclusion='Não há base suficiente nos dois últimos meses completos para inferir uma tendência.';
+ if(first[1]>=5&&last[1]>=5)conclusion='Nos dois últimos meses completos, o volume de registros '+(last[1]>first[1]?'aumentou':last[1]<first[1]?'diminuiu':'se manteve')+' ('+first[1]+' → '+last[1]+'). Isso descreve registros, não a incidência real nem a eficácia de medidas.';
+ return 'Resumo automático de indicadores — '+m.scope+'\n\nTotal acumulado: '+m.total+'\n'+m.totals.map(([l,n])=>l+': '+n).join('\n')+'\n\nÚltimos seis meses (mês atual possivelmente incompleto):\n'+months.join(' · ')+'\n\n'+conclusion+(typeof m.openRisks==='number'?'\n\nRiscos em aberto: '+m.openRisks+'; prioridade alta em aberto: '+m.highOpenRisks+'. Revise as pendências com a equipe responsável.':'\n\nAcompanhe a participação e avalie os fatores organizacionais em conjunto com RH e SST.')+'\n\nSem nomes, textos de relatos ou dados médicos. Dados fictícios; não comprovam conformidade nem ausência de risco.';
 }

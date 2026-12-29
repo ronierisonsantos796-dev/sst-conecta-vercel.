@@ -25,7 +25,7 @@ function stopNarration(channel){
  try{window.speechSynthesis?.cancel?.()}catch{}
 }
 function speakNarrative(text,channel='navigation'){
- if(!voiceEnabled||!voiceSupported()||!text)return false;
+ if(!voiceEnabled||!voiceSupported()||!text||presentingWithVoice())return false;
  const chunks=speechChunks(text);if(!chunks.length)return false;
  stopNarration();
  const epoch=speechEpoch,synth=window.speechSynthesis;

@@ -58,9 +58,8 @@ try{
  assert.deepEqual(calls.slice(prior),['HGET']);
  const marks={actorToken:'a'.repeat(64),alias:'Teste',id:'ponto-0001',action:'Entrada'};
  const attempt=await request(part,'Colaborador','part-clock',marks);
- assert.equal(attempt.status,200,JSON.stringify(attempt));
- assert.equal(attempt.participation.myMarks.length,1);
- assert.equal((await request(part,'RH','part-read',{actorToken:'b'.repeat(64)})).participation.teamMarks.length,1);
+ assert.equal(attempt.status,410,JSON.stringify(attempt));
+ assert(!('myMarks' in (await request(part,'RH','part-read',{actorToken:'b'.repeat(64)})).participation));
  const score=await request(part,'Colaborador','part-score',{actorToken:marks.actorToken,alias:marks.alias,id:'score-0001',answers:PART_ANSWER_KEY.slice(0,10).map((x,i)=>[i,x])});
  assert.equal(score.status,200);assert.equal(score.participation.ranking[0].score,1000);
  assert.equal((await request(records,'CEO','read')).data.metrics.openRisks,3);
@@ -77,5 +76,5 @@ try{
  for(const route of ['registros','executivo','assistente','social'])assert(html.includes('/api/'+route));
  assert(html.includes("fetch('/api/'+route"));
  assert(!html.includes('/.netlify/functions/'));assert(!html.includes('dummy-test-token'));
- console.log('OK: rotas Vercel, Redis REST simulado, concorrência, leitura econômica, permissões, ranking e ponto, fallback de IA, falhas sem perda de dados.');
+ console.log('OK: rotas Vercel, Redis REST simulado, concorrência, leitura econômica, permissões, ranking e ponto desativado, fallback de IA, falhas sem perda de dados.');
 }finally{globalThis.fetch=originalFetch}

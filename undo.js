@@ -35,7 +35,7 @@ async function submitChannelWithUndo(record,draft){
   if(sharedMode){
    if(!draft.token)draft.token=makeUndoToken();
    const resp=await sharedCall('confidential-submit',{record,undoToken:draft.token});
-   data=normalizeData(resp.data);
+   data=normalizeData(resp.data);if(isCollaborator())refreshFollowups();
    if(!resp.receipt||resp.receipt.id!==record.id||!Number.isFinite(resp.receipt.expiresAt)||!Number.isFinite(resp.receipt.serverNow)){
     notify('Relato recebido, mas a função de desfazer não está disponível. Confira a atualização do servidor.');return true;
    }
@@ -56,7 +56,7 @@ async function undoChannelReceipt(id){
  if(undoBusy||sharedBusy){notify('Aguarde a sincronização e tente novamente.');return false}
  undoBusy=true;if(sharedMode)sharedBusy=true;renderUndoNotice();
  try{
-  if(sharedMode){const resp=await sharedCall('confidential-undo',{id:r.id,undoToken:r.token});data=normalizeData(resp.data)}
+  if(sharedMode){const resp=await sharedCall('confidential-undo',{id:r.id,undoToken:r.token});data=normalizeData(resp.data);if(isCollaborator())refreshFollowups()}
   else if(!await persist(()=>{data.confidential=data.confidential.filter(x=>x.id!==r.id)},false)){return false}
   undoReceipts=undoReceipts.filter(x=>x.id!==id&&!(!sharedMode&&x.delta?.some(d=>d.group==='confidential'&&d.id===id)));saveUndoReceipts();render();notify('Envio desfeito. O relato foi retirado da lista e dos indicadores.');return true;
  }catch(e){

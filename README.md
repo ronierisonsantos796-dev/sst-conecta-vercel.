@@ -1,3 +1,42 @@
+# SST Conecta — conversa com IA e instalação discreta (28/12/2026)
+
+**Atualização:** o registro de ponto foi desativado em todos os perfis, inclusive no servidor. Marcações antigas permanecem preservadas no armazenamento, sem acesso pela interface ou API de participação. O ranking da Missão SST continua funcionando.
+
+## Publicar na Vercel
+
+1. Extraia todo o ZIP em uma pasta nova.
+2. Na raiz do repositório que já está conectado à Vercel, envie **os arquivos e pastas de dentro do ZIP**, preservando `api/`, `server/`, `src/` e `public/`. Não envie a pasta externa fechada. Substitua os arquivos existentes. A compilação está configurada em `vercel.json` e `build.cjs`.
+3. Confirme o commit em `main`. Se necessário, execute Redeploy e desmarque o cache de compilação.
+4. Abra https://sst-conecta-vercel.vercel.app/release.json e confirme `ia-conversa-instalacao-clean-2026-12-28`.
+5. Abra a página principal e teste. Os registros e as variáveis existentes são preservados; não é necessário criar outro banco de dados ou outro projeto.
+
+## O que mudou
+
+- QR Code: removidos gerador, atalhos e fluxo de setor automático. Compartilhe o link público.
+- Instalação: botão compacto **Instalar app** no rodapé do menu lateral e nas opções da tela de entrada. O botão grande e a repetição no painel foram eliminados. Prompt do navegador compatível ou instruções para Android, iPhone e computador. É PWA, não APK. A indicação de instalado depende do navegador.
+- SST Assistente: conversa livre é o padrão. Basta escrever qualquer dúvida de SST, pedir criação de DDS, interpretação de NRs, prevenção, investigação, relatórios ou uma revisão da resposta anterior. Os atalhos são opcionais.
+- DDS: reconhece DDS e DSS, escreve com IA um discurso original e completo, adaptado ao tema e duração, pronto para revisão e apresentação, com abertura, explicação, exemplos, perguntas e encerramento. A biblioteca local oferece falas completas com referências para frio, calor, ruído e organização da área. Outros temas personalizados exigem IA online.
+- A IA online usa até 16 mensagens recentes (limite de tamanho por segurança/custo), com animação “Pensando…” enquanto a consulta está realmente em andamento. A conversa mantém o contexto das mensagens educacionais, sem incluir os indicadores restritos dos perfis. Consultas técnicas exigem citações oficiais verificáveis; textos criativos genéricos sem citação são identificados como rascunhos para revisão.
+- Indicadores: SST analisa riscos e ocorrências; RH analisa participação em bem-estar/psicossocial; colaborador não tem esta ferramenta; CEO mantém relatório e contato com SST. A IA recebe apenas números agregados calculados no servidor, não o conteúdo dos relatos nem dados enviados pelo cliente para falsificar métricas. Na ausência de dados não inventa resultados.
+- Histórico local do assistente separado por nome e perfil. As conversas anteriores de outros perfis não são exibidas. Histórico online da ferramenta continua restrito à sessão atual.
+- Narração opcional continua lendo a resposta, sem narrar mensagens de indisponibilidade da IA.
+- O vídeo foi ajustado para retirar a função desativada, mantendo a voz e a trilha originais. O logotipo, cores corporativas, demais funcionalidades, PINs demonstrativos e banco existente foram mantidos.
+
+## IA online — configuração
+
+**Uma assinatura ChatGPT não configura a IA deste aplicativo automaticamente.** Crie uma chave em https://platform.openai.com/api-keys e confira o faturamento em https://platform.openai.com/settings/organization/billing/overview. Na Vercel adicione OPENAI_API_KEY somente nas variáveis privadas do servidor (ambiente Production). Publique novamente. Entre como Profissional de SST no modo Compartilhado — online; abra o assistente, aguarde “IA configurada · envie uma pergunta” e faça uma consulta. “IA online conectada” só aparece após uma resposta efetiva. A verificação inicial não chama a API paga e não confirma saldo. O aplicativo mostra falhas de configuração, autorização, saldo, limites ou serviço, sem narrar os avisos.
+
+**Colaborador sem PIN (opcional, desativado por padrão):** se desejar autorizar consultas públicas, configure SST_AI_COLABORADOR=1 na Vercel e publique novamente. A cota global no Redis é 30 consultas por dia UTC, ajustável por SST_AI_LIMITE_DIARIO (máximo 100). A cota limita consultas, não o valor monetário; visitantes sem PIN podem consumir toda a cota, portanto mantenha desativado se não desejar esse risco. Também é possível conservar o código exclusivo de demonstração.
+
+
+Na Vercel, projeto → Variáveis de ambiente → `OPENAI_API_KEY`: informe sua chave da API OpenAI. Opcional: `OPENAI_MODEL` para modelo compatível com Responses API e pesquisa web. Perfis RH/SST autenticados no modo compartilhado já selecionam a IA online. Colaborador (se o modo público estiver desativado) e modo local podem ativar a IA usando o código adicional `SST_CHAT_ACCESS_CODE` configurado no servidor (mínimo 12 caracteres). Não coloque a chave da API no GitHub ou no navegador. A API usa cobrança separada da assinatura ChatGPT. Após alteração das variáveis, publique novamente. Sem uma chave válida, o app oferece respostas e modelos locais, não IA generativa. Os resultados exigem validação profissional.
+
+## Validação
+
+`npm test` compila o projeto e executa os testes de regressão, permissões, instalação simulada e ferramentas da IA com API e Redis simulados. Não representa teste de produção ou garantia de disponibilidade da plataforma.
+
+---
+
 # SST Conecta — publicação na Vercel
 
 Aplicativo demonstrativo de Segurança e Saúde no Trabalho. As telas, funções, mascote, tema verde/branco, perfis e biblioteca de NRs da última versão foram preservados. Agora o servidor funciona com a Vercel e o armazenamento compartilhado usa Redis da Upstash.
@@ -57,11 +96,11 @@ A base do Redis começa vazia e é criada nas primeiras gravações. O armazenam
 2. No celular, entre como Colaborador (sem PIN). Registre uma comunicação de risco fictícia.
 3. No computador, entre como Profissional de SST com o PIN configurado. Confirme que o indicador aumentou. As consultas automáticas ocorrem a cada 30 segundos com a aba ativa; utilize **Atualizar agora** no menu se quiser consultar imediatamente.
 4. Confira que CEO acessa somente o relatório estratégico e RH vê os módulos de pessoas, não os gráficos gerais. Teste PINs cruzados e a configuração de login.
-5. Confira a marcação de ponto e o ranking do jogo. Para ponto, siga a sequência entrada, início/fim do intervalo, saída. O relógio compartilhado usa horário confirmado no servidor.
+5. Confira o ranking do jogo e a publicação de pontuações.
 6. Desfaça um registro fictício dentro dos 2 minutos. Os contadores devem diminuir conforme os registros ativos.
 7. Ligue a narração no aplicativo, abra o jogo e faça uma pergunta sobre a NR-6. A narração lê enunciado, opções e respostas do assistente sem a frase técnica de indisponibilidade da IA. Se quiser, desligue a voz.
 8. Para câmera, autorize a permissão e capture uma foto de teste sem pessoas ou dados identificáveis. Verifique a geração de relatório e impressão PDF.
-9. Para instalar no celular, abra o novo URL no Chrome/Android ou no Safari/iPhone e use o botão Instalar aplicativo ou o menu do navegador → Adicionar à Tela de Início. O domínio mudou, então o antigo atalho e os QR Codes apontando à Netlify devem ser substituídos.
+9. Para instalar no celular, abra o novo URL no Chrome/Android ou no Safari/iPhone e use o botão Instalar aplicativo ou o menu do navegador → Adicionar à Tela de Início. O domínio mudou, então substitua o antigo atalho da Netlify.
 
 ## 5. Assistente de NRs e IA executiva
 
@@ -80,8 +119,8 @@ A IA online usa o serviço da API OpenAI, que tem cobrança e limites próprios,
 - **Modo compartilhado não configurado**: os três PINs devem estar no ambiente Production, com valores de 3 números distintos, e a implantação deve ser posterior à configuração.
 - **Banco compartilhado não configurado**: confira se o par de variáveis Redis está presente e conectado ao projeto. Faça Redeploy.
 - **Banco temporariamente indisponível**: confira credenciais, status e limites do plano Redis. Não troque o banco nem apague registros para resolver o erro.
-- **Operação inválida, tela branca ou ponto/ranking não funciona**: verifique se todas as pastas foram publicadas e se vercel.json está na raiz. A pasta api deve conter assistente.js, executivo.js, participacao.js, registros.js e social.js. Veja os logs da implantação Vercel. Use Ctrl+F5 ou a janela anônima para testar a nova publicação.
-- QR Code: o gerador do app usa o domínio atual. Gere novos para compartilhar o projeto Vercel.
+- **Operação inválida, tela branca ou ranking não funciona**: verifique se todas as pastas foram publicadas e se vercel.json está na raiz. A pasta api deve conter assistente.js, executivo.js, participacao.js, registros.js e social.js. Veja os logs da implantação Vercel. Use Ctrl+F5 ou a janela anônima para testar a nova publicação.
+- O gerador de QR Code foi removido. Compartilhe o endereço público diretamente.
 - Modo local: no computador, é possível abrir public/index.html diretamente para demonstração. Use PINs locais 123/456/789; a persistência depende do navegador, não é compartilhada. Câmera e instalação podem exigir HTTPS.
 
 ## 7. O que mudou na implementação
@@ -89,12 +128,12 @@ A IA online usa o serviço da API OpenAI, que tem cobrança e limites próprios,
 - Cinco funções Vercel, em api/, substituem as funções Netlify.
 - server/redis-store.mjs usa REST sobre HTTPS com controle de revisão e operação Lua atômica, evitando que envios simultâneos sobrescrevam registros.
 - As credenciais são exclusivamente do servidor; public/ contém apenas a interface, manifesto, assets e service worker. O conteúdo de server/ não é publicado estaticamente.
-- A sincronização regular foi reduzida a 30 segundos e não baixa toda a base quando a revisão continua igual. O Colaborador não faz consultas automáticas de registros gerais (não tem acesso a esses dados); ranking/ponto consultam ao abrir as telas e durante uso. Existe botão de atualização manual.
+- A sincronização regular foi reduzida a 30 segundos e não baixa toda a base quando a revisão continua igual. O Colaborador não faz consultas automáticas de registros gerais (não tem acesso a esses dados); o ranking consulta ao abrir a tela do jogo e durante o uso. Existe botão de atualização manual.
 - As rotas /api/ não são interceptadas pelo cache offline. O aplicativo exibe fallback local e não salva PINs de acesso compartilhado em disco no navegador.
-- Todos os gráficos, relatórios estratégicos e técnicos, registros borráveis e undo, permissões por perfil, fotos, psicossociais, bem-estar, canal de comunicação, DDS, treinamentos, QR por setor, narração, mascote, jogo, ranking e ponto foram reaproveitados.
-- Validação de front-end e backend simulados, incluindo concorrência, leitura por revisão, falha do armazenamento, perfis, relatórios, fallback de IA, ponto, ranking, câmera e voz simuladas, manifesto e CSP. Execute `npm test` após extrair. Sem conta Vercel/Redis conectada nesta etapa, ainda não houve implantação real, chamadas reais ao Redis/OpenAI, impressão real, instalação física e testes por leitor de tela.
+- Todos os gráficos, relatórios estratégicos e técnicos, registros borráveis e undo, permissões por perfil, fotos, psicossociais, bem-estar, canal de comunicação, DDS, treinamentos, narração, mascote, jogo e ranking foram reaproveitados.
+- Validação de front-end e backend simulados, incluindo concorrência, leitura por revisão, falha do armazenamento, perfis, relatórios, fallback de IA, ranking, desativação de ponto, câmera e voz simuladas, manifesto e CSP. Execute `npm test` após extrair. Sem conta Vercel/Redis conectada nesta etapa, ainda não houve implantação real, chamadas reais ao Redis/OpenAI, impressão real, instalação física e testes por leitor de tela.
 - Vercel Hobby e Upstash Free têm limites de utilização; ao atingir as cotas, podem suspender recursos. A consulta mais econômica reduz uso, não garante serviço gratuito ilimitado. O protótipo tem limite de tamanho de registros de 3 MB para a base operacional, e fotos são compactadas.
-- **Apenas demonstração acadêmica com dados fictícios.** PINs de três dígitos, login aberto de colaborador, canal de relatos e ponto não oferecem segurança ou validade de sistemas corporativos reais. Nunca cadastre informações pessoais, de saúde, denúncias reais, senhas de empresa ou registros de jornada reais. Antes de uso real, seriam necessários autenticação individual, gestão de permissões, auditoria, proteção contra abuso e avaliação de privacidade e conformidade.
+- **Apenas demonstração acadêmica com dados fictícios.** PINs de três dígitos, login aberto de colaborador, canal de relatos não oferecem segurança ou validade de sistemas corporativos reais. Nunca cadastre informações pessoais, de saúde, denúncias reais, ou senhas de empresa. Antes de uso real, seriam necessários autenticação individual, gestão de permissões, auditoria, proteção contra abuso e avaliação de privacidade e conformidade.
 
 Documentação de referência:
 - Vercel Functions: https://vercel.com/docs/functions/runtimes/node-js
@@ -119,7 +158,7 @@ Documentação de referência:
 - **Avatar:** clique na imagem ou inicial no cabeçalho. Escolha entre nove personagens cartoon ou a inicial do nome. A opção fica salva neste navegador para o mesmo apelido/perfil e aparece nas futuras mensagens enviadas. As mensagens anteriores conservam o avatar de quando foram enviadas. Não é necessário enviar uma foto pessoal.
 - **Presença:** o número no cabeçalho conta sessões compartilhadas ativas (não pessoas únicas). Abas e dispositivos podem contar separadamente. O servidor registra um batimento em até 45 segundos enquanto a página estiver ativa; sessões sem atualização expiram em 120 segundos. Em modo local, não há contagem online. O chat atualiza a cada 15 segundos enquanto visível ou manualmente pelo botão Atualizar.
 - **Mensagens:** texto de até 500 caracteres; exibe as últimas 100 dos últimos sete dias. É possível apagar as próprias mensagens. Apelidos não são verificados, e não há autenticação individual, criptografia ponta a ponta ou moderação de produção. Canal público da demonstração: não utilize nomes reais, dados de saúde ou outros dados sensíveis.
-- **Banco:** duas chaves independentes, `social-presence-v1` e `social-chat-v1`, sem alteração dos registros de SST, ponto ou ranking. Usa o Redis Upstash e os PINs já configurados. Não há variáveis de ambiente adicionais. A contagem e a conversa fazem consultas ao Redis, sujeitas às cotas do plano.
+- **Banco:** duas chaves independentes, `social-presence-v1` e `social-chat-v1`, sem alteração dos registros de SST ou ranking. Usa o Redis Upstash e os PINs já configurados. Não há variáveis de ambiente adicionais. A contagem e a conversa fazem consultas ao Redis, sujeitas às cotas do plano.
 - **Atualização da instalação existente:** extraia o ZIP em uma pasta nova, abra até visualizar `api`, `public`, `server`, `src` e os arquivos da raiz. No repositório vinculado à Vercel, arraste as quatro pastas e os arquivos da raiz juntos, mantendo os caminhos. Confirme a gravação na branch principal (main). Aguarde a implantação automática ficar Ready e abra o domínio de produção. Não crie outro projeto, não apague o banco nem altere os PINs. Em caso de cache, atualize a página. Confira se estão presentes `api/social.js`, `server/social-api.mjs`, `src/social.js` e `public/avatars/`.
 - **Teste:** abra em dois dispositivos ou janelas anônimas, entre como Colaborador com apelidos fictícios e opção Compartilhado · online. Selecione avatares, abra a aba Chat e envie uma mensagem. Confira o contador, a mensagem e a opção de apagar. Ao sair de uma sessão, confira novamente o contador.
 - O pacote inclui testes automatizados de concorrência, presença, permissões, avatares e dois clientes simulados. Não foi validado em navegador real nesta etapa nem implantado na sua conta Vercel.
@@ -204,3 +243,49 @@ Em **Conversas com SST**, selecione um contato e toque em **⋮**. Existe busca 
 - As preferências de visualização ficam no banco vinculadas ao identificador demonstrativo estável do perfil neste navegador; não são contas individuais autenticadas e não migram automaticamente para outro dispositivo. Os limites de retenção de sete dias, 100 mensagens por conversa e 100 conversas permanecem. A exclusão da visualização não remove dados do banco nem registros SST.
 - A API utiliza controle de revisão e uma sequência por conversa; mensagem que chegar depois de aparecer a confirmação não é ocultada por acidente. Conversas legadas são migradas no próximo salvamento sem apagar mensagens.
 - Publique todos os arquivos e diretórios juntos na raiz do mesmo repositório, inclusive vercel.json, src, public e server. Não é preciso alterar as variáveis de ambiente da Vercel. 
+
+
+## Identidade corporativa — 28/12/2026
+
+Nova identidade original SST Conecta, com símbolo de escudo e conexões, slogan
+**Conectando pessoas. Protegendo vidas.**, verde-floresta, branco-gelo e grafite.
+O mascote continua sendo o SST Assistente. A entrada tem painel institucional e
+abertura de 5 segundos com revelação animada do escudo; o usuário pode pular,
+desligar o som ou respeitar a preferência do dispositivo por movimento reduzido.
+O modo escuro é opcional e persistido localmente. A navegação é organizada por
+categorias e os atalhos móveis respeitam as permissões de cada perfil. CEO:
+relatório estratégico e contato direto existente com SST; RH: painel de pessoas;
+SST: visão operacional; colaborador: ações rápidas sem gráficos gerenciais.
+A central de notificações foi separada em mensagens, ocorrências/retornos e
+alertas prioritários. Não foram adicionadas nem alteradas variáveis de ambiente.
+Os registros e as permissões do servidor foram mantidos; nenhum dado foi apagado.
+
+A aba Apresentação traz um novo vídeo institucional de 100 segundos, com o
+logotipo, mascote, representações ilustrativas das telas, legendas, a mesma
+narração original em português brasileiro (estilo grave), a trilha original e
+novo encerramento visual. Não se trata de gravação de telas reais: os gráficos e
+registros apresentados no vídeo são apenas ilustrativos. A mídia tem codec
+H.264/AAC, versão autocontida e alternativa por arquivo online. 
+
+**Atualização na Vercel:** envie todos os arquivos e pastas extraídos na raiz do
+repositório vinculado, incluindo api/, public/, server/, src/, build.cjs,
+vercel.json e os demais arquivos da raiz. Não mova o conteúdo dessas pastas
+para a raiz. Aguarde Ready e confira /release.json: identidade-corporativa-2026-12-28.
+Não recrie o banco nem altere os PINs já cadastrados. Valide o login, os relatórios
+por perfil, o tema escuro, o vídeo, as notificações e o chat no celular e no PC
+após a implantação. Os testes automatizados cobrem o comportamento simulado;
+não substituem revisão de acessibilidade por leitores de tela e testes físicos.
+
+## Preparação da apresentação — 28/12/2026
+
+A marca foi refinada: duas pessoas interligadas formam um escudo com um sinal
+de confirmação. O símbolo foi aplicado ao login, menu, animação inicial,
+ícones instaláveis e vídeo institucional do aplicativo. O nome e o slogan
+permanecem os mesmos. O vídeo acadêmico separado foi produzido para explicar
+o projeto integrador e não foi colocado no menu, para preservar o aspecto
+corporativo. Os módulos existentes foram preservados; não foram adicionadas as
+funcionalidades empresariais futuras (multiempresa, autenticação individual,
+investigações e gestão de ações). Nenhuma alteração no backend, PINs, banco ou
+variáveis de ambiente. Atualize todos os arquivos do ZIP no GitHub; confira a
+release `apresentacao-projeto-2026-12-28`. O vídeo e os testes usam exemplos
+fictícios; a validação física ocorre após deploy.

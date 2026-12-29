@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {PART_OPERATIONS,processParticipation} from './participation-api.mjs';
-import {checkRole,codesConfigured,safeEqual} from './access.mjs';
+import {checkRole,codesConfigured,safeEqual,issueSession} from './access.mjs';
+import {FOLLOW_WRITES,registerFollowups,managerFollowups,ownFollowups,prepareFollowup,ownerHash} from './followups.mjs';
+import {PUSH_OPERATIONS,processPush,sendFollowPush} from './webpush.mjs';
 import {reportMetrics,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
 export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential'];
 const ALL=[...GROUPS,'history'],general=r=>r==='CEO'||r==='Profissional de SST';
@@ -8,11 +10,11 @@ export const empty=()=>Object.fromEntries(ALL.map(g=>[g,[]]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 export function visible(data,role){
  if(role==='CEO')return {...empty(),confidential:data.confidential,metrics:reportMetrics(data,new Date(),'strategic')};
- if(role==='Profissional de SST')return Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]]));
+ if(role==='Profissional de SST')return {...Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]])),epis:[],history:(data.history||[]).filter(h=>h.group!=='epis'),followups:managerFollowups(data,role)};
  const allowed=role==='RH'?['wellbeing','psych','surveys','confidential']:[];
- return Object.fromEntries(ALL.map(g=>[g,allowed.includes(g)?data[g]:[]]));
+ return {...Object.fromEntries(ALL.map(g=>[g,allowed.includes(g)?data[g]:[]])),...(role==='RH'?{followups:managerFollowups(data,role)}:{})};
 }
-function canWrite(role,g){return role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g)||role==='Colaborador'&&['risks','incidents','wellbeing','psych','surveys','confidential'].includes(g)}
+function canWrite(role,g){if(g==='epis')return false;return role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g)||role==='Colaborador'&&['risks','incidents','wellbeing','psych','surveys','confidential'].includes(g)}
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const shape={risks:['description','sector','category','priority','immediate','photo','status'],incidents:['type','description','sector','occurred','severity','immediate','photo'],wellbeing:['sector','mood','note'],psych:['topic','level'],surveys:['answers'],epis:['type','item','ca','quantity','sector','destination','replaceDate','note'],trainings:['type','title','sector','planned','participants','status','hours','validUntil','note'],confidential:['category','description','status'],history:['recordId','group','text','role']};
 function validate(g,v){if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id.length>100||typeof v.date!=='string'||v.date.length>50)throw fail('Registro inválido.');for(const [k,x] of Object.entries(v)){if(!['id','date',...shape[g]].includes(k))throw fail('Campo de registro inválido.');if(k==='answers'){if(!Array.isArray(x)||x.length!==6||x.some(a=>!Number.isInteger(a)||a<1||a>4))throw fail('Questionário inválido.');continue}if(typeof x!=='string'&&typeof x!=='number')throw fail('Valor inválido.');if(k==='photo'){if(typeof x!=='string'||x.length>850000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))throw fail('Fotografia inválida ou muito grande.')}else if(String(x).length>1000)throw fail('Campo muito longo.')}
@@ -21,7 +23,7 @@ function validate(g,v){if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id
  if(g==='epis'&&(!['Entrada','Entrega'].includes(v.type)||!Number.isInteger(Number(v.quantity))||Number(v.quantity)<1))throw fail('Movimentação de EPI inválida.');
  if(g==='trainings'&&(!Number.isInteger(Number(v.participants))||Number(v.participants)<0))throw fail('Participações inválidas.');
 }
-export function applyChanges(original,changes,role){if(!Array.isArray(changes)||changes.length>12||!changes.length)throw fail('Alterações inválidas.');const data=structuredClone(original);for(const ch of changes){const g=ch?.group,v=ch?.value;if(!ALL.includes(g))throw fail('Módulo inválido.');validate(g,v);
+export function applyChanges(original,changes,role){if(!Array.isArray(changes)||changes.length>12||!changes.length)throw fail('Alterações inválidas.');const data=structuredClone(original);for(const ch of changes){const g=ch?.group,v=ch?.value;if(!ALL.includes(g))throw fail('Módulo inválido.');if(g==='epis'||g==='history'&&v?.group==='epis')throw fail('Módulo desativado.',403);validate(g,v);
  if(g==='history'){if(v.group==='confidential')throw fail('Histórico de relatos não permitido.',403);if(role==='CEO'||(role!=='Profissional de SST'&&!canWrite(role,v.group))||ch.before||v.role!==role)throw fail('Alteração de histórico não autorizada.',403);if(!data[v.group]?.some(r=>r.id===v.recordId))throw fail('Registro de origem não encontrado.')}
  else if(!canWrite(role,g))throw fail('Seu perfil não pode alterar este módulo.',403);
  if(role!=='Profissional de SST'&&!(role==='RH'&&g==='confidential')&&ch.before)throw fail('Seu perfil não pode alterar registros existentes.',403);
@@ -39,11 +41,10 @@ export function applyChanges(original,changes,role){if(!Array.isArray(changes)||
  return data}
 function validateState(data){
  if(ALL.some(g=>data[g].length>2500))throw fail('Limite de registros do protótipo atingido.',413);
- const stock=new Map();for(const r of data.epis){const k=norm(r.item)+'|'+String(r.ca||'').trim();stock.set(k,(stock.get(k)||0)+(r.type==='Entrada'?1:-1)*Number(r.quantity))}if([...stock.values()].some(n=>n<0))throw fail('Estoque insuficiente para esta entrega. Atualize o saldo.',409);
  if(Buffer.byteLength(JSON.stringify(data))>3_000_000)throw fail('Limite de armazenamento da demonstração atingido. Evite fotos grandes.',413);
 
 }
-function canDelete(role,g){return GROUPS.includes(g)&&(role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g))}
+function canDelete(role,g){return g!=='epis'&&GROUPS.includes(g)&&(role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g))}
 const activeRecordGrants=(data,now)=>(Array.isArray(data._recordUndo)?data._recordUndo:[]).filter(x=>x&&x.until>now);
 const fingerprint=v=>v===null?null:createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function inverseChanges(old,next){
@@ -93,6 +94,7 @@ function prepareRecordUndo(original,b,now){
  if(!sameGrant(entry,b.role,undoHash(b.undoToken)))throw fail('Prazo de 2 minutos encerrado ou comprovante indisponível.',410);
  if(entry.invalidated)throw fail('O emissor retirou este relato. Não é possível restaurá-lo.',409);
  if(entry.withdrawn)return {next:original,unchanged:true};
+ if(entry.delta.some(d=>d.g==='epis'||d.g==='history'&&(d.before?.group==='epis'||original.history.some(h=>h.id===d.id&&h.group==='epis'))))throw fail('Módulo desativado.',403);
  const next=structuredClone(original);
  for(const d of entry.delta){
   const current=next[d.g].find(x=>x.id===d.id)||null;
@@ -154,10 +156,12 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
   if(!codesConfigured(env))return json(503,{error:'Modo compartilhado não configurado: defina os três PINs de perfil distintos (3 números cada) no servidor.'});
   if(Number(req.headers.get('content-length')||0)>3_000_000)return json(413,{error:'Registro muito grande.'});
   let b;try{const raw=await req.text();if(Buffer.byteLength(raw)>3_000_000)return json(413,{error:'Registro muito grande.'});b=JSON.parse(raw)}catch{return json(400,{error:'Dados inválidos.'})}
-  if(!checkRole(b?.role,b?.code,env))return json(401,{error:'Código de acesso incorreto para este perfil.'});
+  if(!checkRole(b?.role,b?.code,env,clock()))return json(401,{error:'Código de acesso incorreto para este perfil.'});
   try{
    const store=getStore({name:'sst-conecta-v6',consistency:'strong'}),key='registros-v6';
    if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock);
+   if(PUSH_OPERATIONS.includes(b.operation))return json(200,await processPush(store,b,clock));
+   if(b.operation==='follow-read'){if(b.role!=='Colaborador')return json(403,{error:'Área exclusiva do colaborador.'});if(!ownerHash(b.followToken))return json(400,{error:'Identificador de acompanhamento inválido.'});if(typeof store.getRevision==='function'&&b.knownFollowRevision){const rev=await store.getRevision(key)||'empty';if(rev===b.knownFollowRevision)return json(200,{revision:rev,unchanged:true});}const state=await store.getWithMetadata(key);return json(200,{items:ownFollowups(state?.data||empty(),b),revision:state?.etag||'empty'});}
    if(b.operation==='read'){
     // Polling does not download the database (including photos) if its revision is unchanged.
     if(typeof store.getRevision==='function'&&typeof b.knownRevision==='string'&&/^(empty|[0-9a-f-]{36})$/.test(b.knownRevision)){
@@ -165,27 +169,30 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
      if(revision===b.knownRevision)return json(200,{unchanged:true,revision});
     }
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
-    return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty'});
+    const session=b.requestSession===true?issueSession(b.role,b.code,env,clock()):null;
+    return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty',...(session?{session}: {})});
    }
-   if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo'].includes(b.operation))return json(400,{error:'Operação inválida.'});
+   if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo',...FOLLOW_WRITES].includes(b.operation))return json(400,{error:'Operação inválida.'});
    for(let tries=0;tries<5;tries++){
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'}),original=state?.data||empty(),now=clock();
     if(Array.isArray(original._recordUndo))original._recordUndo=activeRecordGrants(original,now);
     let result;
     if(b.operation==='confidential-submit')result=prepareConfidentialSubmit(original,b,now);
     else if(b.operation==='confidential-undo')result=prepareConfidentialUndo(original,b,now);
+    else if(FOLLOW_WRITES.includes(b.operation))result=prepareFollowup(original,b,now);
     else if(b.operation==='record-undo')result=prepareRecordUndo(original,b,now);
     else if(['record-change','record-delete'].includes(b.operation))result=prepareRevision(original,b,now);
     else result={next:applyChanges(original,b.changes,b.role)};
     if(!result.unchanged){
+     registerFollowups(original,result.next,b,now);
      if(Array.isArray(result.next._confidentialUndo))result.next._confidentialUndo=activeGrants(result.next,now);
      if(Array.isArray(result.next._recordUndo))result.next._recordUndo=activeRecordGrants(result.next,now);
      validateState(result.next);
     }
-    const response=()=>json(200,{data:visible(result.next,b.role),...(result.receipt?{receipt:result.receipt}:{})});
+    const response=(push)=>json(200,{data:visible(result.next,b.role),...(result.receipt?{receipt:result.receipt}:{}),...(push?{push}:{})});
     if(result.unchanged)return response();
     const saved=await store.setJSON(key,result.next,state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-    if(saved.modified)return response();
+    if(saved.modified){let push;if(FOLLOW_WRITES.includes(b.operation)){try{push=await sendFollowPush(store,result.pushOwner,clock)}catch{push={attempted:0,accepted:0,unavailable:true}}}return response(push);}
    }
    return json(409,{error:'Vários registros sendo enviados. Tente novamente.'});
   }catch(err){return json(err.status||503,{error:err.status?err.message:'Armazenamento compartilhado temporariamente indisponível.'})}

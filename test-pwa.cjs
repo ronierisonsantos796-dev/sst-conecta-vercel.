@@ -7,7 +7,7 @@ const path=require('node:path');process.chdir(__dirname);
  for(const i of manifest.icons){const png=fs.readFileSync('public'+i.src);assert.equal(png.toString('hex',0,8),'89504e470d0a1a0a');const [w,h]=i.sizes.split('x').map(Number);assert.equal(png.readUInt32BE(16),w);assert.equal(png.readUInt32BE(20),h)}
  assert(manifest.icons.some(x=>x.sizes==='192x192'));assert(manifest.icons.some(x=>x.sizes==='512x512'&&x.purpose==='maskable'));
  const html=fs.readFileSync('public/index.html','utf8'),headers=fs.readFileSync('vercel.json','utf8');
- assert(html.includes('rel="manifest" href="manifest.webmanifest"'));assert(html.includes('id="install-login"'));assert(html.includes('id="mobile-nav"'));assert(html.includes('capture="environment"'));assert(headers.includes("worker-src 'self'"));
+ assert(html.includes('rel="manifest" href="manifest.webmanifest"'));assert(html.includes('id="install-login"'));assert(html.includes('class="login-utilities"'));assert(html.includes('class="side-link install-compact" id="install-sidebar"'));assert(!html.includes('install-primary'));assert(html.includes('id="mobile-nav"'));assert(html.includes('capture="environment"'));assert(headers.includes("worker-src 'self'"));
  for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))assert(headers.includes(crypto.createHash('sha256').update(m[1]).digest('base64')));
  // Browser install event, iOS fallback, offline status.
  const nodes={},elem=()=>({hidden:false,onclick:null});const $=s=>nodes[s]??(nodes[s]=elem());
@@ -19,8 +19,9 @@ const path=require('node:path');process.chdir(__dirname);
  assert.equal(registration,'/sw.js');assert.equal($('#install-login').hidden,false);
  await $('#install-login').onclick();assert(guide.includes('iPhone ou iPad'));
  let prevented=false;listeners.beforeinstallprompt({preventDefault(){prevented=true},prompt:async()=>{prompted++},userChoice:Promise.resolve({outcome:'accepted'})});
- await $('#install-login').onclick();assert(prevented);assert.equal(prompted,1);
- listeners.appinstalled();assert($('#install-login').hidden);assert(notification.includes('instalado'));
+ await $('#install-login').onclick();assert(prevented);assert.equal(prompted,1);assert(!$('#install-login').textContent.includes('Aplicativo instalado'));
+ listeners.beforeinstallprompt({preventDefault(){},prompt:async()=>{},userChoice:Promise.resolve({outcome:'dismissed'})});guide='';await $('#install-sidebar').onclick();assert(guide.includes('iPhone ou iPad'));
+ listeners.appinstalled();assert.equal($('#install-login').hidden,false);assert($('#install-login').textContent.includes('Aplicativo instalado'));assert(!html.includes('id="install-footer"'));assert.equal($('#install-sidebar').hidden,false);assert(notification.includes('instalado'));
  nav.onLine=false;listeners.offline();assert.equal($('#offline-banner').hidden,false);nav.onLine=true;listeners.online();assert.equal($('#offline-banner').hidden,true);assert(refreshes>0);
  // Service worker only caches public fallback, never API requests or records.
  let cached=[],deleted=[],claimed=false,online=true,events={},response;
