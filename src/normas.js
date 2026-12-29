@@ -53,7 +53,7 @@ function answerLocal(q,context=[]){
  const sources=[{title:'MTE · Lista oficial de NRs e textos vigentes',url:NORMAS_OFICIAIS}];
  if(!matches.length&&/\b(essa|esta|dela|exemplo|objetivo|responsabilidade|itens|detalhe|explique|como funciona|mais)\b/i.test(q)){for(const x of [...context].reverse()){if(x.role==='user'&&(matches=lookupNR(x.text)).length)break}}
  if(!matches.length&&/\b(todas|lista|quais|quantas)\b/i.test(q)&&/\bnrs?\b/i.test(q))return {text:'A biblioteca possui as 38 numerações de NR-1 a NR-38. NR-2 e NR-27 foram revogadas. Escolha uma norma para ver objetivo, temas e exemplo:\n\n'+NRS.map(n=>'NR-'+n[0]+' · '+n[1]+(n[4]?' (revogada)':'')).join('\n'),sources};
- if(!matches.length)return {text:'Ainda não localizei a NR com segurança no índice offline. Você pode pesquisar pelo número (ex.: NR-6) ou por um assunto (EPI, CIPA, GRO, ergonomia, máquinas). O modo IA online pesquisa o texto vigente e seus anexos para questões específicas.',sources};
+ if(!matches.length)return {text:'A biblioteca local não consegue responder livremente a todas as perguntas. Posso consultar uma NR pelo número (ex.: NR-6) ou assunto. Para respostas personalizadas e conversa contínua, ative a IA online.',sources};
  let text=matches.slice(0,3).map(n=>{const d=NR_DETAILS[n[0]];return 'NR-'+n[0]+' — '+n[1]+(n[4]?' (REVOGADA)':'')+'\n\n1. Finalidade e aplicação\n'+d[0]+'\n\n2. Principais temas e responsabilidades\n'+d[1]+'\n\n3. Exemplo prático\n'+d[2]}).join('\n\n────────────────\n\n');
  return {text:text+'\n\nFonte: índice oficial do MTE. Resumo educativo, não transcrição da norma. Para requisitos exatos, itens, anexos, cálculos e enquadramento, consulte a versão vigente ou utilize o modo IA com fontes oficiais.',sources}
 }

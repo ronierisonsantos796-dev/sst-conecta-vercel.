@@ -46,10 +46,9 @@ function threadUnreadMarkup(id){
  return n?'<small class="dm-unread">'+n+' nova'+(n===1?'':'s')+'</small>':'';
 }
 function messageUnreadCount(){return messageUnreadGroups().reduce((n,g)=>n+g.count,0)}
-function reportNotificationCount(){
- if(!user)return 0;
- return isSST()||isRH()?pendingFollowCount()+(isSST()?alerts().filter(a=>managerFollow(a.group,a.id)?.seenAt).length:0):isCollaborator()?unreadFollowups():0;
-}
+function reportPendingCount(){return !user?0:isSST()||isRH()?pendingFollowCount():isCollaborator()?unreadFollowups():0}
+function priorityNotificationItems(){return user&&isSST()?alerts().filter(a=>managerFollow(a.group,a.id)?.seenAt):[]}
+function reportNotificationCount(){return reportPendingCount()+priorityNotificationItems().length}
 function updateNotificationBell(){
  if(!user)return;
  const n=messageUnreadCount()+reportNotificationCount(),bell=$('#notifications'),badge=$('#notification-count');
@@ -71,12 +70,16 @@ function applyMessageInbox(inbox){
 }
 function renderMessageCenter(){
  const list=$('#message-center-list');if(!list)return;
- const groups=messageUnreadGroups(),reports=reportNotificationCount();
- list.innerHTML=groups.map((g,i)=>'<button class="notification-row" type="button" data-inbox-index="'+i+'"><span class="notification-symbol">✉</span><span><strong>'+esc(g.name)+'</strong><small>'+esc(g.role)+' · '+g.count+' mensagem'+(g.count===1?' nova':'s novas')+'</small></span><span class="notification-pill">'+g.count+'</span></button>').join('')+
- (isSST()||isRH()||isCollaborator()?'<button type="button" class="notification-row" data-inbox-reports><span class="notification-symbol">✓</span><span><strong>'+(isCollaborator()?'Meus relatos e retornos':'Central de retornos')+'</strong><small>'+reports+' pendência'+(reports===1?'':'s')+'</small></span><span class="notification-pill">'+reports+'</span></button>':'')+
- (!groups.length?'<p class="muted inbox-empty">'+(sharedMode?(messageInboxReady?'Nenhuma mensagem nova.':'Sincronizando mensagens…'):'Entre no modo compartilhado para receber mensagens.')+'</p>':'');
+ const groups=messageUnreadGroups(),reports=reportPendingCount(),priority=priorityNotificationItems();
+ const total=groups.reduce((n,g)=>n+g.count,0);
+ const section=(title,count,body)=>'<section class="notification-category"><h3>'+title+' <span>'+count+'</span></h3>'+body+'</section>';
+ const messages=groups.map((g,i)=>'<button class="notification-row" type="button" data-inbox-index="'+i+'"><span class="notification-symbol">'+navIcon('direct')+'</span><span><strong>'+esc(g.name)+'</strong><small>'+esc(g.role)+' · '+g.count+' mensagem'+(g.count===1?' nova':'s novas')+'</small></span><span class="notification-pill">'+g.count+'</span></button>').join('');
+ list.innerHTML=section('Mensagens',total,messages||'<p class="muted inbox-empty">'+(sharedMode?(messageInboxReady?'Nenhuma mensagem nova.':'Sincronizando mensagens…'):'Entre no modo compartilhado para receber mensagens.')+'</p>')+
+ ((isSST()||isRH()||isCollaborator())?section('Ocorrências e retornos',reports,'<button type="button" class="notification-row" data-inbox-reports><span class="notification-symbol">'+navIcon('followmanage')+'</span><span><strong>'+(isCollaborator()?'Meus relatos e retornos':'Central de retornos')+'</strong><small>'+reports+' pendência'+(reports===1?'':'s')+'</small></span><span class="notification-pill">'+reports+'</span></button>'):'')+
+ (isSST()?section('Alertas prioritários',priority.length,priority.length?priority.map((a,i)=>'<button type="button" class="notification-row notification-priority" data-inbox-alert="'+i+'"><span class="notification-symbol">'+navIcon('risks')+'</span><span><strong>'+esc(a.title)+'</strong><small>'+esc(a.text)+'</small></span></button>').join(''):'<p class="muted inbox-empty">Nenhum alerta adicional de alta prioridade.</p>'):'');
  list.onclick=e=>{
-  const b=e.target.closest?.('[data-inbox-index],[data-inbox-reports]');if(!b)return;
+  const b=e.target.closest?.('[data-inbox-index],[data-inbox-reports],[data-inbox-alert]');if(!b)return;
+  if(b.dataset.inboxAlert!==undefined&&isSST()){const item=priority[Number(b.dataset.inboxAlert)];if(item){messageCenterOpen=false;dialog.close();go('risks')}return}
   const group=groups[Number(b.dataset.inboxIndex)];
   if(b.dataset.inboxReports!==undefined){messageCenterOpen=false;dialog.close();go(isCollaborator()?'followups':'followmanage');return}
   if(!group)return;
@@ -90,7 +93,7 @@ function renderMessageCenter(){
 }
 function openNotificationCenter(){
  messageCenterOpen=true;
- showDialog('Notificações','<p class="muted">Novas mensagens e retornos. Toque para abrir a conversa.</p><div id="message-center-list" class="notification-list"></div><div class="dialog-actions"><button type="button" class="secondary" id="message-center-refresh">Atualizar</button><button type="button" class="primary" data-cmd="close">Fechar</button></div><p class="muted inbox-note">Mensagens são verificadas automaticamente enquanto o aplicativo está aberto e conectado.</p>');
+ showDialog('Notificações','<p class="muted">Mensagens, ocorrências e alertas. Toque para abrir o atendimento.</p><div id="message-center-list" class="notification-list"></div><div class="dialog-actions"><button type="button" class="secondary" id="message-center-refresh">Atualizar</button><button type="button" class="primary" data-cmd="close">Fechar</button></div><p class="muted inbox-note">Mensagens são verificadas automaticamente enquanto o aplicativo está aberto e conectado.</p>');
  renderMessageCenter();$('#message-center-refresh').onclick=()=>refreshSocial(true);
  if(sharedMode)refreshSocial(true);
 }

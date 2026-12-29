@@ -5,13 +5,18 @@
     "cues": [
       [
         0,
-        6.357,
-        "e saúde no trabalho que aproxima colaboradores, equipe de segurança, recursos humanos e diretoria."
+        5.059,
+        "Olá! Eu sou o SST Assistente. Seja bem-vindo ao SST Conecta, uma plataforma de"
       ],
       [
-        6.357,
-        12,
-        "e saúde no trabalho que aproxima colaboradores, equipe de segurança, recursos humanos e"
+        5.059,
+        10.119,
+        "segurança e saúde no trabalho que aproxima colaboradores, equipe de segurança,"
+      ],
+      [
+        10.119,
+        12.0,
+        "recursos humanos e diretoria."
       ]
     ]
   },
@@ -26,13 +31,13 @@
       ],
       [
         4.508,
-        9.66,
-        "identificar uma situação de risco, acidente ou incidente, o colaborador pode registrar a"
+        8.958,
+        "identificar uma situação de risco, acidente ou incidente, o colaborador pode"
       ],
       [
-        9.66,
+        8.958,
         13.7,
-        "ocorrência pelo celular, incluir uma foto e acompanhar o atendimento."
+        "registrar a ocorrência pelo celular, incluir uma foto e acompanhar o atendimento."
       ]
     ]
   },
@@ -42,17 +47,17 @@
     "cues": [
       [
         0,
-        5.473,
-        "A equipe de segurança recebe os relatos, confirma a leitura, registra orientações e"
+        5.341,
+        "A equipe de segurança recebe os relatos, confirma a leitura, registra orientações"
       ],
       [
-        5.473,
+        5.341,
         10.681,
-        "responde às ocorrências. Pelo sininho, o colaborador acompanha os retornos e as"
+        "e responde às ocorrências. Pelo sininho, o colaborador acompanha os retornos e as"
       ],
       [
         10.681,
-        12.000000000000004,
+        12.0,
         "mensagens recebidas."
       ]
     ]
@@ -63,18 +68,18 @@
     "cues": [
       [
         0,
-        6.458,
-        "A comunicação também acontece pelo chat entre colaboradores e pelo canal direto com a"
+        6.002,
+        "A comunicação também acontece pelo chat entre colaboradores e pelo canal direto"
       ],
       [
-        6.458,
-        12.689,
-        "segurança do trabalho. Quando necessário, é possível solicitar uma ligação de voz,"
+        6.002,
+        12.081,
+        "com a segurança do trabalho. Quando necessário, é possível solicitar uma ligação"
       ],
       [
-        12.689,
+        12.081,
         15.5,
-        "conforme a disponibilidade da equipe."
+        "de voz, conforme a disponibilidade da equipe."
       ]
     ]
   },
@@ -95,7 +100,7 @@
     ]
   },
   {
-    "title": "Gestão estratégica",
+    "title": "Gestão por perfil",
     "duration": 12.5,
     "cues": [
       [
@@ -117,43 +122,43 @@
   },
   {
     "title": "Aprendizado e participação",
-    "duration": 15.200000000000003,
+    "duration": 10.739999999999995,
     "cues": [
       [
         0,
-        4.566,
+        4.667,
         "Para apoiar o aprendizado, temos o SST Assistente, a biblioteca de normas"
       ],
       [
-        4.566,
-        10.008,
-        "regulamentadoras, orientações educativas de primeiros socorros e o jogo Missão SST, com"
+        4.667,
+        9.653,
+        "regulamentadoras, orientações educativas de primeiros socorros e o jogo Missão"
       ],
       [
-        10.008,
-        15.200000000000003,
-        "ranking. O aplicativo também oferece registro de ponto e narração por voz opcional."
+        9.653,
+        10.74,
+        "SST, com ranking."
       ]
     ]
   },
   {
-    "title": "Segurança começa com todos",
-    "duration": 15.099999999999994,
+    "title": "Conectando pessoas. Protegendo vidas.",
+    "duration": 15.560000000000002,
     "cues": [
       [
         0,
-        6.139,
-        "Com acesso pelo celular ou computador, o SST Conecta incentiva a participação de todos."
+        5.698,
+        "Com acesso pelo celular ou computador, o SST Conecta incentiva a participação de"
       ],
       [
-        6.139,
-        12.136,
-        "Afinal, segurança do trabalho começa com cuidado, comunicação e atitude. SST Conecta."
+        5.698,
+        12.25,
+        "todos. Afinal, segurança do trabalho começa com cuidado, comunicação e atitude. SST Conecta."
       ],
       [
-        12.136,
-        15.099999999999994,
-        "Pessoas conectadas, segurança fortalecida."
+        12.25,
+        15.560000000000002,
+        "Conectando pessoas. Protegendo vidas."
       ]
     ]
   }

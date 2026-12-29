@@ -41,7 +41,6 @@ function beginSync(){
  }
 }
 function stopSync(){if(sharedTimer)clearInterval(sharedTimer);sharedTimer=null;const button=$('#sync-now');if(button)button.hidden=true}
-function requestedSector(){try{const s=new URLSearchParams(location.search).get('setor');return SECTORS.includes(s)?s:''}catch{return ''}}
 // PINs deliberadamente simples, somente para a simulação local.
 // O cliente os conhece; não são credenciais seguras nem protegem dados reais.
 const LOCAL_PINS=Object.freeze({'CEO':'123','RH':'456','Profissional de SST':'789'});
@@ -53,13 +52,13 @@ function profileValid(p){return p&&typeof p.name==='string'&&p.name.trim()&&p.na
 function readLoginSession(){try{const s=JSON.parse(sessionStorage.getItem(SESSION_KEY));return profileValid(s)&&s.mode==='shared'&&(s.role==='Colaborador'||sessionTokenOK(s.session))?s:null}catch{return null}}
 function clearLoginSession(){try{sessionStorage.removeItem(SESSION_KEY)}catch{}}
 function rememberLoginProfile(name,role,mode){try{localStorage.setItem(PROFILE_PREF,JSON.stringify({name,role,mode}))}catch{}}
-function prefillLastProfile(){const p=load(PROFILE_PREF,null);if(!profileValid(p)||requestedSector())return;const f=$('#login-form');f.querySelector('[name=name]').value=p.name;f.querySelector('[name=role]').value=p.role;f.querySelector('[name=mode]').value=p.mode}
+function prefillLastProfile(){const p=load(PROFILE_PREF,null);if(!profileValid(p))return;const f=$('#login-form');f.querySelector('[name=name]').value=p.name;f.querySelector('[name=role]').value=p.role;f.querySelector('[name=mode]').value=p.mode}
 function rememberActiveSession(){
  if(!user||!sharedMode||user.role!=='Colaborador'&&!sessionTokenOK(sharedCode))return;
  try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({name:user.name,role:user.role,mode:'shared',session:user.role==='Colaborador'?'':sharedCode,page,thread:page==='direct'&&isSST()?dmSelected:''}))}catch{}
 }
 async function restoreLoginSession(){
- const s=readLoginSession();if(!s||requestedSector())return false;
+ const s=readLoginSession();if(!s)return false;
  const f=$('#login-form'),b=f.querySelector('button[type=submit]');b.disabled=true;$('#login-error').textContent='Restaurando sua sessão…';
  try{
   sharedRevision='';sharedMode=true;sharedCode=s.session||'';user={name:s.name,role:s.role};
@@ -96,7 +95,6 @@ async function enterLogin(e){
      sharedMode=false;sharedCode='';data=normalizeData(load(KEY,emptyData()));
    }
    form.querySelector('[name=access]').value='';setProfile({name,role});rememberLoginProfile(name,role,mode);rememberActiveSession();beginSync();restoreSharedChat();
-   const s=requestedSector();if(s&&['Colaborador','Profissional de SST'].includes(role))openForm('risks',{sector:s});
  }catch(err){
    user=null;stopSync();sharedMode=false;sharedCode='';form.querySelector('[name=access]').value='';
    $('#login-error').textContent=err.message||'Não foi possível entrar.';
