@@ -43,6 +43,26 @@ const store={async getWithMetadata(k){return values.has(k)?structuredClone(value
  }
  assert(!a.el('#dm-list').innerHTML.includes('Resposta SST a Bruno'));
  assert(!ceo.el('#dm-list').innerHTML.includes('Resposta SST a Ana'));
+ // Search and options dialog in the manager's existing conversation list.
+ sst.run('dmSelected=dmThreads.find(t=>t.name==="Ana").id;dmRevision=""');await sync(sst);
+ assert(sst.el('#content').innerHTML.includes('dm-search'));assert(sst.el('#content').innerHTML.includes('dm-options'));
+ sst.el('#dm-search').value='bruno';sst.el('#dm-search').oninput();assert(sst.el('#dm-threads').innerHTML.includes('Bruno'));assert(!sst.el('#dm-threads').innerHTML.includes('Ana'));
+ sst.el('#dm-search').value='';sst.el('#dm-search').oninput();
+ sst.el('#dm-options').onclick();assert(sst.el('#dialog-body').innerHTML.includes('Excluir conversa'));assert(sst.el('#dialog-body').innerHTML.includes('Marcar como não lida'));
+ sst.el('#dm-option-close').onclick();
+ sst.run('dmMarkUnread()');assert.equal(sst.run('dmSelected'),'');assert(sst.run('messageUnreadGroups().some(g=>g.name==="Ana")'));
+ sst.run('dmSelected=dmThreads.find(t=>t.name==="Ana").id;dmRevision=""');await sync(sst);
+ assert(!sst.run('messageUnreadGroups().some(g=>g.name==="Ana")'));
+ await sst.run('manageDm("archive",dmThread)');
+ assert(!sst.el('#dm-threads').innerHTML.includes('Ana'));sst.el('#dm-archived').onclick();assert(sst.el('#dm-threads').innerHTML.includes('Ana'));
+ sst.run('dmSelected=dmThreads.find(t=>t.name==="Ana").id;dmRevision=""');await sync(sst);
+ await sst.run('manageDm("restore",dmThread)');assert(sst.el('#dm-threads').innerHTML.includes('Ana'));
+ await sst.run('manageDm("clear",dmThread)');assert(!sst.el('#dm-list').innerHTML.includes('Olá SST, Ana'));
+ await sync(a);assert(a.el('#dm-list').innerHTML.includes('Olá SST, Ana'));
+ sst.el('#dm-options').onclick();sst.el('#dm-remove').onclick();assert(sst.el('#dialog-body').innerHTML.includes('outro participante mantém o histórico'));
+ await sst.run('manageDm("remove",dmThread)');assert(!sst.el('#dm-threads').innerHTML.includes('Ana'));assert.equal(sst.run('dmSelected'),'');
+ await sync(a);assert(a.el('#dm-list').innerHTML.includes('Olá SST, Ana'));
+ console.log('OK: interface de pesquisa, opções, confirmação, limpar, arquivar/desarquivar, excluir da lista e marcar como não lida.');
  for(const c of all)c.run('setProfile(null);clearTimeout(toastTimer)');
  console.log('OK: quatro perfis na interface simulada, fila SST, resposta para cada perfil e isolamento das conversas.');
 })().catch(e=>{console.error(e);process.exitCode=1})

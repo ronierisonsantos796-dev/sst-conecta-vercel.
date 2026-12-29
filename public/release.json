@@ -1,5 +1,5 @@
 {
-  "release": "presenca-concorrente-2026-12-27",
+  "release": "gestao-conversas-2026-12-28",
   "mediaRevision": "cd55aa314c3e",
   "embeddedVideo": true,
   "features": [
@@ -13,7 +13,8 @@
     "trilha-instrumental",
     "sessao-identidade",
     "presenca-por-navegador",
-    "presenca-atomica"
+    "presenca-atomica",
+    "gestao-conversas-privada"
   ],
   "videoBytes": 4062122
 }

@@ -194,3 +194,13 @@ A apresentação institucional inclui trilha instrumental corporativa original, 
 
 ### Presença online concorrente
 A Vercel usa um conjunto ordenado Redis isolado para as presenças temporárias, com atualização e contagem atômicas em um único comando EVAL. Esse caminho evita a disputa de revisões durante entradas simultâneas. Mantém deduplicação por navegador, janela de 120 s e limite de 250 sessões ativas; o banco de registros e conversas não é alterado. Após publicação, a contagem se recompõe com os próximos batimentos. Teste local simulado com muitas conexões não representa garantia de disponibilidade da Vercel, Redis ou rede.
+
+### Gerenciamento privado das conversas diretas
+Em **Conversas com SST**, selecione um contato e toque em **⋮**. Existe busca por nome ou perfil e filtros Ativas/Arquivadas para SST. Todos os perfis podem gerenciar seu próprio atendimento com SST.
+- Limpar: oculta mensagens anteriores somente para o identificador do perfil solicitante; mantém a conversa disponível.
+- Excluir: oculta também o contato da lista desse perfil. Uma mensagem nova reabre a conversa sem restaurar o histórico ocultado.
+- Arquivar/desarquivar: guarda a conversa sem limpar mensagens; nova mensagem volta à lista ativa. O colaborador pode consultar o arquivo pelo próprio chat.
+- Marcar como não lida: torna a última mensagem recebida novamente pendente no sino do navegador; abrir o atendimento marca como lido. Funciona quando há mensagem recebida e nenhum rascunho em andamento.
+- As preferências de visualização ficam no banco vinculadas ao identificador demonstrativo estável do perfil neste navegador; não são contas individuais autenticadas e não migram automaticamente para outro dispositivo. Os limites de retenção de sete dias, 100 mensagens por conversa e 100 conversas permanecem. A exclusão da visualização não remove dados do banco nem registros SST.
+- A API utiliza controle de revisão e uma sequência por conversa; mensagem que chegar depois de aparecer a confirmação não é ocultada por acidente. Conversas legadas são migradas no próximo salvamento sem apagar mensagens.
+- Publique todos os arquivos e diretórios juntos na raiz do mesmo repositório, inclusive vercel.json, src, public e server. Não é preciso alterar as variáveis de ambiente da Vercel. 

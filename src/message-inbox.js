@@ -20,6 +20,16 @@ function markMessageRead(kind,thread,entries){
  try{localStorage.setItem(getSocialIdentity().key+'_messages_read',JSON.stringify(arr))}catch{}
  updateNotificationBell();
 }
+// An explicit unread action removes just the latest incoming message's
+// read flag and adds its metadata to the local inbox until the next poll.
+function markDirectUnread(t,m){
+ const read=readMessageKeys();read.delete(messageKey('direct',t.id,m.id));
+ try{localStorage.setItem(getSocialIdentity().key+'_messages_read',JSON.stringify([...read].slice(-12000)))}catch{}
+ let group=messageInbox.direct.find(x=>x.id===t.id);
+ if(!group){group={id:t.id,name:isSST()?t.name:'Equipe de SST',role:isSST()?t.role:'Profissional de SST',entries:[]};messageInbox.direct.push(group)}
+ if(!group.entries.some(x=>x.id===m.id))group.entries.push({id:m.id,at:m.at});
+ updateNotificationBell();if(page==='direct'&&dmMounted)updateDirect();
+}
 function messageUnreadGroups(){
  if(!user||!sharedMode)return [];
  const read=readMessageKeys(),groups=[];
@@ -52,7 +62,7 @@ function applyMessageInbox(inbox){
  messageInbox={general:Array.isArray(inbox.general)?inbox.general:[],direct:Array.isArray(inbox.direct)?inbox.direct:[]};
  // Só marcar o conteúdo que de fato está carregado na tela visível.
  if(!document.hidden&&page==='social'&&socialMounted)markMessageRead('general','',socialMessages.filter(m=>!m.mine));
- if(!document.hidden&&page==='direct'&&dmMounted&&dmThread)markMessageRead('direct',dmThread.id,dmThread.messages.filter(m=>isSST()?m.role!=='Profissional de SST':m.role==='Profissional de SST'));
+ if(!document.hidden&&page==='direct'&&dmMounted&&dmThread&&(!dmThread.archived||isSST()||dmShowArchivedContact))markMessageRead('direct',dmThread.id,dmThread.messages.filter(m=>isSST()?m.role!=='Profissional de SST':m.role==='Profissional de SST'));
  const read=readMessageKeys();
  const fresh=messageUnreadGroups().some(g=>(g.kind==='general'?messageInbox.general:messageInbox.direct.find(t=>t.id===g.id)?.entries||[]).some(m=>!read.has(messageKey(g.kind,g.id,m.id))&&!previous.has(messageKey(g.kind,g.id,m.id))));
  if(messageInboxReady&&fresh)notify('Você recebeu uma nova mensagem. Toque no sino para abrir.');
@@ -74,7 +84,7 @@ function renderMessageCenter(){
   if(group.kind==='direct'&&isSST()&&page==='direct'&&dmSelected!==group.id&&$('#dm-input')?.value.trim()){notify('Conclua ou limpe seu rascunho antes de trocar de conversa.');return}
   messageCenterOpen=false;dialog.close();
   if(group.kind==='general'){go('social');return}
-  if(isSST()&&dmSelected!==group.id){dmSelected=group.id;dmRevision='';dmThread=null;dmSignature='';dmPending=null;dmMutation++}
+  if(isSST()&&dmSelected!==group.id){dmArchiveFilter=false;dmSearch='';dmSelected=group.id;dmRevision='';dmThread=null;dmSignature='';dmPending=null;dmMutation++}
   go('direct');refreshDirect();
  };
 }

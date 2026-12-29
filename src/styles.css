@@ -462,3 +462,21 @@ dialog{border-radius:18px;border-color:#dbe4de;box-shadow:0 24px 75px #0c30275c}
  .mobile-nav button.active{color:#19563c;background:#e5efe8}
 }
 @media print{.primary,.secondary,.danger{box-shadow:none}.stat,.panel{box-shadow:none}}
+
+/* Gerenciamento privado do atendimento, com controles acessíveis no celular. */
+.dm-filterbar{display:grid;gap:8px;padding:0 10px 12px}
+.dm-filterbar input{width:100%;min-width:0;min-height:42px;padding:10px;font-size:13px;background:white;border:1px solid var(--line);border-radius:9px}
+.dm-tabs{display:flex;gap:4px;background:#e8f0eb;border-radius:9px;padding:3px}
+.dm-tabs button{flex:1;min-width:0;min-height:38px;border:1px solid transparent;border-radius:7px;color:#425e50;background:transparent;font-weight:700;font-size:12px}
+.dm-tabs button.selected{background:#fff;border-color:#cadbd0;color:#19533a;box-shadow:0 1px 3px #173c2220}
+.dm-head-actions{display:flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+.dm-room .social-room-head .dm-head-actions button{margin-left:0;min-height:44px}
+.dm-options{font-size:25px!important;min-width:44px;padding:3px 10px!important;line-height:1}
+.dm-option-list{display:grid;gap:8px;margin:12px 0}
+.dm-option{width:100%;min-height:64px;text-align:left;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 15px;color:var(--text)}
+.dm-option strong,.dm-option small{display:block}
+.dm-option small{font-size:12px;line-height:1.4;color:var(--muted);margin-top:4px}
+.dm-option-danger strong{color:#a42b38}.dm-option:hover:not(:disabled){background:#edf5ef}
+.dm-option:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:760px){.dm-filterbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;padding-bottom:9px}.dm-filterbar input{font-size:12px}.dm-tabs button{font-size:11px}.dm-head-actions{gap:3px}.dm-room .social-room-head .dm-head-actions button{min-height:40px}.dm-options{min-width:40px}.dm-room .social-room-head{flex-wrap:wrap}}
+@media(max-width:380px){.dm-filterbar{grid-template-columns:1fr}.dm-head-actions{margin-left:0}}

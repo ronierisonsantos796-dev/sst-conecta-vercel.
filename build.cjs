@@ -56,7 +56,7 @@ const headers=[
  {source:"/sw.js",headers:[{key:"Cache-Control",value:"no-cache"}]},
  {source:"/manifest.webmanifest",headers:[{key:"Content-Type",value:"application/manifest+json"},{key:"Cache-Control",value:"no-cache"}]}
 ];
-const release={release:'presenca-concorrente-2026-12-27',mediaRevision,embeddedVideo:true,features:['chat','avatares','apresentacao','ligacoes','primeiros-socorros','notificacoes-chat','sem-gestao-epis','trilha-instrumental','sessao-identidade','presenca-por-navegador','presenca-atomica'],videoBytes:fs.statSync(mediaRoot+'sst-conecta.mp4').size};
+const release={release:'gestao-conversas-2026-12-28',mediaRevision,embeddedVideo:true,features:['chat','avatares','apresentacao','ligacoes','primeiros-socorros','notificacoes-chat','sem-gestao-epis','trilha-instrumental','sessao-identidade','presenca-por-navegador','presenca-atomica','gestao-conversas-privada'],videoBytes:fs.statSync(mediaRoot+'sst-conecta.mp4').size};
 fs.writeFileSync(out+'release.json',JSON.stringify(release,null,2)+'\n');
 headers.push({source:'/release.json',headers:[{key:'Cache-Control',value:'no-store'}]});
 headers.push({source:'/apresentacao/sst-conecta.mp4',headers:[{key:'Content-Type',value:'video/mp4'},{key:'Cache-Control',value:'no-cache'}]});
