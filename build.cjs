@@ -35,8 +35,8 @@ const modeSelect=loginForm.querySelector('[name=mode]');
 modeSelect.value=typeof location!=='undefined'&&location.protocol==='https:'?'shared':'local';
 if(requestedSector()){loginForm.querySelector('[name=role]').value='Colaborador';modeSelect.value='shared'}
 modeSelect.addEventListener('change',updateLoginMode);loginForm.querySelector('[name=role]').addEventListener('change',updateLoginMode);
-updateLoginMode();$('#load-message').hidden=true;loginForm.querySelector('button[type=submit]').disabled=false;window.sstReady=true;
-initIntro();initPwa();initAccessibility();initPresentation();initSocial();initMessageInbox();initFollowups();initVoiceCalls();initFirstAid();
+prefillLastProfile();updateLoginMode();$('#load-message').hidden=true;loginForm.querySelector('button[type=submit]').disabled=false;window.sstReady=true;
+if(!readLoginSession()||requestedSector())initIntro();initPwa();initAccessibility();initPresentation();initSocial();initMessageInbox();initFollowups();initVoiceCalls();initFirstAid();restoreLoginSession();
 `;
 if(/<\/script/i.test(bundle))throw Error('unexpected script close');
 // Inline the actual movie, poster and captions as inert text. Only decode on opening the player.
@@ -56,7 +56,7 @@ const headers=[
  {source:"/sw.js",headers:[{key:"Cache-Control",value:"no-cache"}]},
  {source:"/manifest.webmanifest",headers:[{key:"Content-Type",value:"application/manifest+json"},{key:"Cache-Control",value:"no-cache"}]}
 ];
-const release={release:'institucional-trilha-corporativa-2026-12-27',mediaRevision,embeddedVideo:true,features:['chat','avatares','apresentacao','ligacoes','primeiros-socorros','notificacoes-chat','sem-gestao-epis','trilha-instrumental'],videoBytes:fs.statSync(mediaRoot+'sst-conecta.mp4').size};
+const release={release:'presenca-concorrente-2026-12-27',mediaRevision,embeddedVideo:true,features:['chat','avatares','apresentacao','ligacoes','primeiros-socorros','notificacoes-chat','sem-gestao-epis','trilha-instrumental','sessao-identidade','presenca-por-navegador','presenca-atomica'],videoBytes:fs.statSync(mediaRoot+'sst-conecta.mp4').size};
 fs.writeFileSync(out+'release.json',JSON.stringify(release,null,2)+'\n');
 headers.push({source:'/release.json',headers:[{key:'Cache-Control',value:'no-store'}]});
 headers.push({source:'/apresentacao/sst-conecta.mp4',headers:[{key:'Content-Type',value:'video/mp4'},{key:'Cache-Control',value:'no-cache'}]});

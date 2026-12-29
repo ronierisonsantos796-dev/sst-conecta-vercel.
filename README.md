@@ -186,3 +186,11 @@ Validação: suíte automatizada de permissões, interface e backend simulado, r
 A apresentação inclui narração em português e apresenta a finalidade da plataforma, sem destacar atualizações. A gestão de EPIs foi retirada dos menus, formulários, relatórios, métricas e exportação. As operações no servidor desse módulo estão desativadas. Registros antigos de EPIs permanecem arquivados no banco compartilhado; não houve migração destrutiva. A biblioteca de NRs e a orientação educativa sobre proteção individual foram mantidas.
 
 A apresentação institucional inclui trilha instrumental corporativa original, mixada em volume menor para preservar a clareza da narração.
+
+### Correção de identidade e presença
+- O login guarda somente o nome/perfil/modo e uma sessão assinada temporária de duas horas por aba, quando a credencial Redis (ou SST_SESSION_SECRET) tem ao menos 32 caracteres. Não guarda o PIN. F5 restaura o perfil e a conversa, após validação do servidor; se expirar, o login conserva o nome e pede PIN.
+- A identidade das mensagens anteriores é conservada por nome/perfil e navegador. Use sempre o domínio de produção e o mesmo nome; não atribuímos mensagens antigas de outros identificadores ao perfil atual.
+- A presença agrega abas e perfis de um navegador no mesmo domínio. Navegadores ou dispositivos distintos contam separadamente; os últimos 120 segundos são aproximados. Sessões antigas de versões anteriores podem permanecer até expirar.
+
+### Presença online concorrente
+A Vercel usa um conjunto ordenado Redis isolado para as presenças temporárias, com atualização e contagem atômicas em um único comando EVAL. Esse caminho evita a disputa de revisões durante entradas simultâneas. Mantém deduplicação por navegador, janela de 120 s e limite de 250 sessões ativas; o banco de registros e conversas não é alterado. Após publicação, a contagem se recompõe com os próximos batimentos. Teste local simulado com muitas conexões não representa garantia de disponibilidade da Vercel, Redis ou rede.
