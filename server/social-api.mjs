@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { checkRole,codesConfigured } from './access.mjs';
+import { checkRole,codesConfigured,individualMode,individualIdentity,individualFollowToken } from './access.mjs';
 import {CALL_OPERATIONS,processCalls} from './calls.mjs';
 import { DM_OPERATIONS,processDirect,directInbox } from './direct-chat.mjs';
 
 export const SOCIAL_API_VERSION=1;
+export const CHAT_SYNC_REVISION='chat-identidade-2026-12-30';
 export const SOCIAL_ROOM='Geral';
 export const ONLINE_TTL=120000;
 export const HEARTBEAT_MIN=30000;
@@ -11,7 +12,7 @@ export const CHAT_LIMIT=100;
 export const CHAT_AGE=7*24*60*60*1000;
 const PRESENCE_LIMIT=250;
 const CHAT_KEY='social-chat-v1',PRESENCE_KEY='social-presence-v1';
-const json=(status,obj)=>new Response(JSON.stringify({apiVersion:SOCIAL_API_VERSION,...obj}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+const json=(status,obj)=>new Response(JSON.stringify({apiVersion:SOCIAL_API_VERSION,chatSyncRevision:CHAT_SYNC_REVISION,...obj}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const tokenOK=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const actorHash=(kind,role,token)=>createHash('sha256').update(kind+':'+role+':'+token).digest('hex');
@@ -52,6 +53,20 @@ async function presence(store,b,now,leaving=false){
  }
  throw fail('Muitas conexões simultâneas. Tente novamente.',409);
 }
+const generalReadKey=actor=>'social-read-v1:'+actor;
+async function generalRead(store,actor){const saved=await store.getWithMetadata(generalReadKey(actor));return new Set(Array.isArray(saved?.data?.ids)?saved.data.ids:[])}
+async function markGeneralRead(store,b,actor,now){
+ if(!Array.isArray(b.ids)||b.ids.length>CHAT_LIMIT||b.ids.some(x=>!validId(x)))throw fail('Mensagens inválidas.');
+ const messages=await room(store,b,actor,now),eligible=new Set(messages.filter(x=>!x.mine).map(x=>x.id)),ids=b.ids.filter(x=>eligible.has(x));
+ if(!ids.length)return {saved:true};
+ for(let i=0;i<7;i++){
+  const key=generalReadKey(actor),old=await store.getWithMetadata(key),previous=Array.isArray(old?.data?.ids)?old.data.ids:[],merged=[...new Set([...previous.filter(x=>eligible.has(x)),...ids])].slice(-CHAT_LIMIT);
+  if(ids.every(x=>previous.includes(x)))return {saved:true};
+  const saved=await store.setJSON(key,{ids:merged},{...(old?{onlyIfMatch:old.etag}:{onlyIfNew:true}),ttlSeconds:8*86400});
+  if(saved.modified)return {saved:true};
+ }
+ throw fail('Não foi possível salvar a leitura.',409);
+}
 async function room(store,b,actor,now){
  // Chat e dados de SST têm chaves independentes. Nunca envia tokens ou hashes.
  const state=await store.getWithMetadata(CHAT_KEY);
@@ -90,17 +105,19 @@ async function changeRoom(store,b,actor,now){
 export async function processSocial(store,b,clock=Date.now){
  const now=clock(),op=b.operation;
  if(DM_OPERATIONS.includes(op))return processDirect(store,b,clock);
- if(!['social-sync','social-leave','social-send','social-delete'].includes(op))throw fail('Operação de comunicação inválida.');
- const wantsRoom=b.room===true||op==='social-send'||op==='social-delete';
+ if(!['social-sync','social-leave','social-send','social-delete','social-read'].includes(op))throw fail('Operação de comunicação inválida.');
+ const wantsRoom=b.room===true||op==='social-send'||op==='social-delete'||op==='social-read';
  if(wantsRoom&&b.role!=='Colaborador')throw fail('Chat geral reservado ao perfil Colaborador.',403);
  const wantsInbox=op==='social-sync'&&b.inbox===true;
  const actor=(wantsRoom||(wantsInbox&&b.role==='Colaborador'))?(tokenOK(b.actorToken)?actorHash('chat',b.role,b.actorToken):null):null;
  if((wantsRoom||(wantsInbox&&b.role==='Colaborador'))&&!actor)throw fail('Identificador do perfil inválido.');
+ if(op==='social-read')return markGeneralRead(store,b,actor,now);
  if(op==='social-leave')return {online:await presence(store,b,now,true),now};
  if(op==='social-sync'){
   const online=await presence(store,b,now);
   const messages=(wantsRoom||(wantsInbox&&b.role==='Colaborador'))?await room(store,b,actor,now):[];
-  const inbox=wantsInbox?{general:b.role==='Colaborador'?messages.filter(m=>!m.mine).map(m=>({id:m.id,at:m.at})):[],direct:await directInbox(store,b,clock)}:undefined;
+  const seen=wantsInbox&&b.role==='Colaborador'?await generalRead(store,actor):new Set();
+  const inbox=wantsInbox?{general:b.role==='Colaborador'?messages.filter(m=>!m.mine&&!seen.has(m.id)).map(m=>({id:m.id,at:m.at})):[],direct:await directInbox(store,b,clock)}:undefined;
   return {online,now,...(wantsRoom?{messages}:{}),...(wantsInbox?{inbox}:{})};
  }
  // Processa a mensagem em CAS, independentemente da presença.
@@ -110,6 +127,7 @@ export async function processSocial(store,b,clock=Date.now){
 
 export function socialHandler(getStore,env=process.env,clock=Date.now){
  return async req=>{
+  if(req.method==='GET')return json(200,{service:'SST Conecta · comunicação'});
   if(req.method!=='POST')return json(405,{error:'Método não permitido.'});
   if(!codesConfigured(env))return json(503,{error:'PINs da demonstração não configurados no servidor.'});
   let b;
@@ -119,6 +137,7 @@ export function socialHandler(getStore,env=process.env,clock=Date.now){
    if(!b||typeof b!=='object'||Array.isArray(b))return json(400,{error:'Dados inválidos.'});
   }catch{return json(400,{error:'Dados inválidos.'})}
   if(!checkRole(b.role,b.code,env,clock()))return json(401,{error:'PIN de perfil incorreto.'});
+  if(individualMode(env)){const identity=individualIdentity(b.role,b.code,env,clock());if(!identity)return json(401,{error:'Sessão expirada.'});b={...b,name:identity.name,actorToken:individualFollowToken(identity,env),legacyActorTokens:[]};}
   try{return json(200,await (CALL_OPERATIONS.includes(b.operation)?processCalls(getStore(),b,clock,env):processSocial(getStore(),b,clock)))}
   catch(e){return json(e.status||503,{error:e.status?e.message:'Comunicação temporariamente indisponível.'})}
  };

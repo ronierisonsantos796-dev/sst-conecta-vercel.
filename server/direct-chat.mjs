@@ -1,35 +1,63 @@
 import {createHash,randomUUID} from 'node:crypto';
-export const DM_OPERATIONS=['dm-sync','dm-send','dm-delete','dm-manage'];
-const KEY='direct-chat-v1',AGE=7*86400000,MAX_MESSAGES=100,MAX_THREADS=100;
+export const DM_OPERATIONS=['dm-sync','dm-send','dm-delete','dm-manage','dm-read','dm-unread'];
+const KEY='direct-chat-v1',MAX_MESSAGES=1000,MAX_THREADS=100;
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const clean=(x,max)=>{if(typeof x!=='string')throw fail('Mensagem ou apelido inválido.');const s=x.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim();if(!s||s.length>max)throw fail('Texto deve ter entre 1 e '+max+' caracteres.');return s};
 const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{12,80}$/.test(x);
 function actor(b){if(typeof b.actorToken!=='string'||!(/^[a-f0-9]{64}$/).test(b.actorToken))throw fail('Identificador do perfil inválido.');return createHash('sha256').update('direct:'+b.role+':'+b.actorToken).digest('hex')}
 const isSST=b=>b.role==='Profissional de SST';
+// A posse dos tokens anteriores comprova autoria; nomes nunca servem para isso.
+function actorHashes(b,hash){
+ const hashes=new Set([hash]);
+ if(!isSST(b)||!Array.isArray(b.legacyActorTokens))return hashes;
+ for(const token of b.legacyActorTokens.slice(0,24))if(typeof token==='string'&&/^[a-f0-9]{64}$/.test(token))hashes.add(actor({...b,actorToken:token}));
+ return hashes;
+}
 const findThread=(threads,b,hash)=>isSST(b)?threads.find(t=>t.id===b.threadId):threads.find(t=>t.owner===hash);
 // Existing records have no sequence. Assign one in their current order and
 // retain the high-water mark even when a message expires or is removed.
 function active(rows,now){
- return (rows||[]).filter(t=>t.updated>now-AGE).map(t=>{
+ return (rows||[]).map(t=>{
   let sequence=Number.isSafeInteger(t.sequence)?t.sequence:0;
   const messages=t.messages.map((m,i)=>{
    if(!Number.isSafeInteger(m.seq))return {...m,seq:i+1};
    return m;
   });
   sequence=Math.max(sequence,0,...messages.map(m=>m.seq));
-  return {...t,sequence,views:Array.isArray(t.views)?t.views:[],messages:messages.filter(m=>m.at>now-AGE).slice(-MAX_MESSAGES)};
+  const migrated=Number.isSafeInteger(t.sequence);
+  const latestSST=Math.max(0,...messages.filter(m=>m.role==='Profissional de SST').map(m=>m.seq));
+  const latestOwner=Math.max(0,...messages.filter(m=>m.role!=='Profissional de SST').map(m=>m.seq));
+  const views=Array.isArray(t.views)?t.views:[];
+  // Only the owner and authorized SST staff can have a view on this thread.
+  // Migrate older read receipts without depending on a specific staff alias.
+  const sstReadThrough=Math.max(0,Number.isSafeInteger(t.sstReadThrough)?t.sstReadThrough:0,...views.filter(v=>v.actor!==t.owner).map(v=>Number.isSafeInteger(v.readThrough)?v.readThrough:0));
+  return {...t,sequence,views,messages,sstReadThrough:Math.min(sequence,sstReadThrough),
+   sstAnsweredThrough:Math.max(latestSST,migrated&&Number.isSafeInteger(t.sstAnsweredThrough)?t.sstAnsweredThrough:0),
+   ownerAnsweredThrough:Math.max(latestOwner,migrated&&Number.isSafeInteger(t.ownerAnsweredThrough)?t.ownerAnsweredThrough:0)};
  });
+}
+const incoming=(b,m)=>isSST(b)?m.role!=='Profissional de SST':m.role==='Profissional de SST';
+function answeredThrough(t,b){return isSST(b)?t.sstAnsweredThrough||0:t.ownerAnsweredThrough||0}
+function preferences(t,hash){
+ let v=t.views.find(v=>v.actor===hash);
+ if(!v){if(t.views.length>=250)throw fail('Limite de preferências por conversa atingido.',413);v={actor:hash};t.views.push(v)}
+ return v;
+}
+function readState(t,b,hash){
+ const v=t.views.find(v=>v.actor===hash)||{};
+ const answered=answeredThrough(t,b),through=Math.max(v.readThrough||0,answered,isSST(b)?t.sstReadThrough||0:0);
+ return {through,forced:v.unreadId&&answered<=(v.unreadAtSequence??-1)?v.unreadId:''};
 }
 function personal(t,hash){
  const v=t.views.find(v=>v.actor===hash)||{};
  return {hidden:t.sequence<=(v.hiddenThrough??-1),archived:t.sequence<=(v.archiveThrough??-1),messages:t.messages.filter(m=>m.seq>(v.clearThrough??-1))};
 }
 function view(threads,b,hash,revision){
- const thread=findThread(threads,b,hash),p=thread?personal(thread,hash):null;
+ const thread=findThread(threads,b,hash),p=thread?personal(thread,hash):null,authors=actorHashes(b,hash);
  return {revision:revision||'empty',threads:isSST(b)?threads.slice().sort((a,c)=>c.updated-a.updated).flatMap(t=>{
   const x=personal(t,hash);
   return x.hidden?[]:[{id:t.id,name:t.name,role:t.role,avatar:t.avatar,updated:t.updated,archived:x.archived,lastRole:x.messages.at(-1)?.role||null}];
- }):[],thread:thread&&!p.hidden?{id:thread.id,name:thread.name,role:thread.role,avatar:thread.avatar,sequence:thread.sequence,archived:p.archived,messages:p.messages.map(m=>({id:m.id,name:m.name,role:m.role,avatar:m.avatar,at:m.at,text:m.text,mine:m.actor===hash}))}:null};
+ }):[],thread:thread&&!p.hidden?{id:thread.id,name:thread.name,role:thread.role,avatar:thread.avatar,sequence:thread.sequence,archived:p.archived,messages:p.messages.map(m=>({id:m.id,name:m.name,role:m.role,avatar:m.avatar,at:m.at,seq:m.seq,text:m.text,mine:authors.has(m.actor)}))}:null};
 }
 function manage(t,b,hash){
  const action=b.action;
@@ -49,15 +77,15 @@ function manage(t,b,hash){
  if(action==='restore')v.archiveThrough=-1;
 }
 export async function processDirect(store,b,clock=Date.now){
- const hash=actor(b),now=clock();
+ const hash=actor(b),now=clock(),authors=actorHashes(b,hash);
  if(!['Colaborador','RH','CEO','Profissional de SST'].includes(b.role))throw fail('Perfil inválido.',403);
  if(!isSST(b)&&b.threadId)throw fail('Somente SST pode selecionar outras conversas.',403);
  if(b.operation==='dm-sync'){
   if(typeof store.getRevision==='function'&&b.knownDmRevision){const rev=await store.getRevision(KEY)||'empty';if(rev===b.knownDmRevision)return{unchanged:true,revision:rev}}
   const s=await store.getWithMetadata(KEY);return view(active(s?.data?.threads,now),b,hash,s?.etag);
  }
- const managing=b.operation==='dm-manage';
- if(!managing&&!validId(b.id))throw fail('Identificador de mensagem inválido.');
+ const managing=b.operation==='dm-manage',reading=b.operation==='dm-read',unreading=b.operation==='dm-unread';
+ if(!managing&&!reading&&!validId(b.id))throw fail('Identificador de mensagem inválido.');
  const sending=b.operation==='dm-send',name=sending?clean(b.name,40):'',text=sending?clean(b.text,500):'',avatar=sending?b.avatar:'initial';
  if(sending&&!(typeof avatar==='string'&&/^(initial|p[1-9])$/.test(avatar)))throw fail('Avatar inválido.');
  for(let i=0;i<7;i++){
@@ -68,23 +96,40 @@ export async function processDirect(store,b,clock=Date.now){
    if(threads.length>=MAX_THREADS)throw fail('Limite de conversas da demonstração atingido.',413);
    t={id:randomUUID(),owner:hash,role:b.role,name,avatar,updated:now,sequence:0,views:[],messages:[]};threads.push(t);
   }
-  if(managing){
+  if(reading||unreading){
+   if(personal(t,hash).hidden)throw fail('Conversa indisponível.',404);
+   const old=t.views.find(v=>v.actor===hash)||{},state=readState(t,b,hash);
+   if(reading){
+    if(!Number.isSafeInteger(b.through)||b.through<0||b.through>t.sequence)throw fail('Atualize a conversa antes de continuar.',409);
+    const forced=t.messages.find(m=>m.id===old.unreadId);
+    if(b.through<=state.through&&(!forced||forced.seq>b.through||!state.forced))return view(threads,b,hash,s?.etag);
+    const v=preferences(t,hash);v.readThrough=Math.max(v.readThrough||0,b.through);if(isSST(b))t.sstReadThrough=Math.max(t.sstReadThrough||0,b.through);
+    if(forced&&forced.seq<=b.through){delete v.unreadId;delete v.unreadAtSequence}
+   }else{
+    const m=personal(t,hash).messages.find(m=>m.id===b.id&&incoming(b,m));
+    if(!m)throw fail('Mensagem indisponível.',404);
+    const v=preferences(t,hash);v.unreadId=m.id;v.unreadAtSequence=t.sequence;
+   }
+  }else if(managing){
    manage(t,b,hash);
   }else{
   const found=t.messages.find(m=>m.id===b.id);
   if(!sending){
    if(!found)return view(threads,b,hash,s?.etag);
-   if(found.actor!==hash)throw fail('Só é possível apagar mensagens próprias.',403);
+   if(!authors.has(found.actor))throw fail('Só é possível apagar mensagens próprias.',403);
    t.messages=t.messages.filter(m=>m.id!==b.id);
   }else{
-   if(found){if(found.actor!==hash||found.text!==text)throw fail('Identificador já utilizado.',409);return view(threads,b,hash,s?.etag)}
-   if(t.messages.some(m=>m.actor===hash&&m.at>now-1500))throw fail('Aguarde um instante antes de enviar outra mensagem.',429);
-   t.messages.push({id:b.id,actor:hash,name,role:b.role,text,avatar,at:now,seq:++t.sequence});t.messages=t.messages.slice(-MAX_MESSAGES);
+   if(found){if(!authors.has(found.actor)||found.text!==text)throw fail('Identificador já utilizado.',409);return view(threads,b,hash,s?.etag)}
+   if(t.messages.some(m=>authors.has(m.actor)&&m.at>now-1500))throw fail('Aguarde um instante antes de enviar outra mensagem.',429);
+   if(t.messages.length>=MAX_MESSAGES)throw fail('Limite do histórico desta conversa atingido. Remova mensagens próprias que não precisa manter.',413);
+   t.messages.push({id:b.id,actor:hash,name,role:b.role,text,avatar,at:now,seq:++t.sequence});
+   const v=preferences(t,hash);v.readThrough=t.sequence;delete v.unreadId;delete v.unreadAtSequence;
+   if(isSST(b)){t.sstAnsweredThrough=t.sequence;t.sstReadThrough=t.sequence}else t.ownerAnsweredThrough=t.sequence;
    if(!isSST(b)){t.name=name;t.avatar=avatar}
   }
-  t.updated=Math.max(t.updated,now);
+  if(!reading&&!unreading)t.updated=Math.max(t.updated,now);
   }
-  if(Buffer.byteLength(JSON.stringify(threads))>2_000_000)throw fail('Limite de mensagens da demonstração atingido.',413);
+  if(Buffer.byteLength(JSON.stringify(threads))>2_000_000)throw fail('Limite de armazenamento das conversas atingido. Não foi possível salvar a nova mensagem.',413);
   const result=await store.setJSON(KEY,{threads},s?{onlyIfMatch:s.etag}:{onlyIfNew:true});
   if(result.modified)return view(threads,b,hash,result.etag);
  }
@@ -97,7 +142,8 @@ export async function directInbox(store,b,clock=Date.now){
  const threads=active(s?.data?.threads,now);
  return (isSST(b)?threads:threads.filter(t=>t.owner===hash)).flatMap(t=>{
   const p=personal(t,hash);if(p.hidden||p.archived)return [];
+  const seen=readState(t,b,hash);
   return [{id:t.id,name:isSST(b)?t.name:'Equipe de SST',role:isSST(b)?t.role:'Profissional de SST',
-   entries:p.messages.filter(m=>isSST(b)?m.role!=='Profissional de SST':m.role==='Profissional de SST').map(m=>({id:m.id,at:m.at}))}];
+   entries:p.messages.filter(m=>incoming(b,m)&&(m.seq>seen.through||m.id===seen.forced)).map(m=>({id:m.id,at:m.at,seq:m.seq,...(m.id===seen.forced?{forceUnread:true}:{})}))}];
  }).filter(t=>t.entries.length);
 }

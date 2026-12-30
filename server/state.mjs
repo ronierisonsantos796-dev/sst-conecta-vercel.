@@ -1,16 +1,16 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {PART_OPERATIONS,processParticipation} from './participation-api.mjs';
-import {checkRole,codesConfigured,safeEqual,issueSession} from './access.mjs';
+import {checkRole,codesConfigured,safeEqual,issueSession,individualIdentity,individualFollowToken} from './access.mjs';
 import {FOLLOW_WRITES,registerFollowups,managerFollowups,ownFollowups,prepareFollowup,ownerHash} from './followups.mjs';
 import {PUSH_OPERATIONS,processPush,sendFollowPush} from './webpush.mjs';
-import {reportMetrics,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
+import {reportMetrics,filterReportData,normalizeReportFilter,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
 export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential','documents','employees'];
 const ALL=[...GROUPS,'history'],general=r=>r==='CEO'||r==='Profissional de SST';
 export const empty=()=>Object.fromEntries(ALL.map(g=>[g,[]]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 export function visible(data,role){
  if(role==='CEO')return {...empty(),confidential:data.confidential,metrics:reportMetrics(data,new Date(),'strategic')};
- if(role==='Profissional de SST')return {...Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]])),epis:[],history:(data.history||[]).filter(h=>h.group!=='epis'),followups:managerFollowups(data,role)};
+ if(role==='Profissional de SST')return {...Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]])),epis:[],audit:Array.isArray(data._audit)?data._audit:[],history:(data.history||[]).filter(h=>h.group!=='epis'),followups:managerFollowups(data,role)};
  const allowed=role==='RH'?['wellbeing','psych','surveys','confidential']:[];
  return {...Object.fromEntries(ALL.map(g=>[g,allowed.includes(g)?data[g]:[]])),...(role==='RH'?{followups:managerFollowups(data,role)}:{})};
 }
@@ -21,29 +21,75 @@ const INV_FIELDS=['investigationStatus','investigationFacts','investigationEvide
 const validDate=s=>{if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===s};
 const required=(v,keys)=>keys.every(k=>typeof v[k]==='string'&&v[k].trim());
 const normalizeState=original=>({...original,...Object.fromEntries(ALL.map(g=>[g,Array.isArray(original?.[g])?original[g]:[]]))});
-const PROOF_LIMIT=1_000_000,PROOF_KEYS=['proofId','proofName','proofMime','proofBytes'];
+const PROOF_LIMIT=20_000_000,PROOF_CHUNK=1_000_000,PROOF_KEYS=['proofId','proofName','proofMime','proofBytes'];
 const proofMeta=d=>PROOF_KEYS.map(k=>d?.[k]??null);
 const proofKey=(id,p)=>'training-proof:'+createHash('sha256').update(JSON.stringify([id,p])).digest('hex');
 const proofType=bytes=>bytes.subarray(0,5).toString('ascii')==='%PDF-'?'application/pdf':bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':'';
 function checkProofMeta(d){
  if(d.receivedOn!==undefined&&d.receivedOn!==''&&(d.type!=='Certificado de treinamento'||!validDate(d.receivedOn)))throw fail('Data de recebimento inválida.');
  if(!PROOF_KEYS.some(k=>Object.hasOwn(d,k)))return;
- if(d.type!=='Certificado de treinamento'||d.scope!=='Colaborador'||typeof d.proofId!=='string'||!/^[a-f0-9]{64}$/.test(d.proofId)||typeof d.proofName!=='string'||!d.proofName.trim()||d.proofName.length>120||/[\\/:*?"<>|\x00-\x1f\x7f]/.test(d.proofName)||!['application/pdf','image/jpeg','image/png'].includes(d.proofMime)||!Number.isInteger(d.proofBytes)||d.proofBytes<1||d.proofBytes>PROOF_LIMIT)throw fail('Metadados de comprovante inválidos.');
+ if(!DOC_TYPES.includes(d.type)||!['Colaborador','Empresa'].includes(d.scope)||typeof d.proofId!=='string'||!/^[a-f0-9]{64}$/.test(d.proofId)||typeof d.proofName!=='string'||!d.proofName.trim()||d.proofName.length>120||/[\\/:*?"<>|\x00-\x1f\x7f]/.test(d.proofName)||!['application/pdf','image/jpeg','image/png'].includes(d.proofMime)||!Number.isInteger(d.proofBytes)||d.proofBytes<1||d.proofBytes>PROOF_LIMIT)throw fail('Metadados de comprovante inválidos.');
  if(!d.proofName.toLowerCase().endsWith(d.proofMime==='application/pdf'?'.pdf':d.proofMime==='image/jpeg'?'.jpg':'.png'))throw fail('Extensão do comprovante inválida.');
+}
+const validProofRef=(id,proofId)=>typeof id==='string'&&id.length>0&&id.length<=100&&typeof proofId==='string'&&/^[a-f0-9]{64}$/.test(proofId);
+const chunkKey=(id,p,i,staged=false)=>proofKey(id,p)+(staged?':tmp:':':chunk:')+i;
+const chunkCount=n=>Math.ceil(n/PROOF_CHUNK);
+function chunkBytes(base64,expected){
+ if(typeof base64!=='string'||base64.length>Math.ceil(PROOF_CHUNK/3)*4||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))throw fail('Parte do arquivo inválida.');
+ const bytes=Buffer.from(base64,'base64');
+ if(bytes.length!==expected||bytes.toString('base64')!==base64)throw fail('Parte do arquivo inválida.');
+ return bytes;
+}
+async function stageProofChunk(store,b){
+ if(b.role!=='Profissional de SST')throw fail('Acesso exclusivo do perfil SST.',403);
+ const {documentId,proofId,proofBytes,index,base64}=b;
+ if(!validProofRef(documentId,proofId)||!Number.isInteger(proofBytes)||proofBytes<=PROOF_CHUNK||proofBytes>PROOF_LIMIT||!Number.isInteger(index)||index<0||index>=chunkCount(proofBytes))throw fail('Envio de comprovante inválido.');
+ chunkBytes(base64,Math.min(PROOF_CHUNK,proofBytes-index*PROOF_CHUNK));
+ const key=chunkKey(documentId,proofId,index,true),value={proofBytes,index,base64};
+ const saved=await store.setJSON(key,value,{onlyIfNew:true,ttlSeconds:3600});
+ if(!saved.modified){const old=await store.getWithMetadata(key);if(JSON.stringify(old?.data)!==JSON.stringify(value))throw fail('Parte já enviada com dados diferentes.',409)}
+ return json(200,{ok:true,index});
+}
+async function runChunkBatch(n,fn){
+ // Limita conexões simultâneas ao Redis; não carrega o banco inteiro em uma única resposta.
+ for(let i=0;i<n;i+=4)await Promise.all(Array.from({length:Math.min(4,n-i)},(_,j)=>fn(i+j)));
+}
+async function storeChunkedProof(store,d,u){
+ if(d.proofBytes<=PROOF_CHUNK||u.chunks!==chunkCount(d.proofBytes)||u.base64!==undefined)throw fail('Envio de comprovante inválido.');
+ const key=proofKey(d.id,d.proofId),meta=proofMeta(d),value={documentId:d.id,proofId:d.proofId,meta,chunks:u.chunks};
+ const prior=await store.getWithMetadata(key);
+ if(prior){if(JSON.stringify(prior.data)!==JSON.stringify(value))throw fail('Comprovante já existe com conteúdo diferente.',409);return}
+ // Valida todas as partes antes de gravar a referência definitiva.
+ const parts=new Array(u.chunks);
+ await runChunkBatch(u.chunks,async i=>{
+  const temp=await store.getWithMetadata(chunkKey(d.id,d.proofId,i,true)),v=temp?.data;
+  if(!v||v.proofBytes!==d.proofBytes||v.index!==i)throw fail('Envio incompleto. Selecione o comprovante novamente.',409);
+  const bytes=chunkBytes(v.base64,Math.min(PROOF_CHUNK,d.proofBytes-i*PROOF_CHUNK));
+  if(i===0&&proofType(bytes)!==d.proofMime)throw fail('PDF, JPG ou PNG inválido.');
+  parts[i]=v;
+ });
+ await runChunkBatch(u.chunks,async i=>{
+  const k=chunkKey(d.id,d.proofId,i),v=parts[i],saved=await store.setJSON(k,v,{onlyIfNew:true});
+  if(!saved.modified){const existing=await store.getWithMetadata(k);if(JSON.stringify(existing?.data)!==JSON.stringify(v))throw fail('Parte definitiva conflitante.',409)}
+ });
+ const saved=await store.setJSON(key,value,{onlyIfNew:true});
+ if(!saved.modified){const old=await store.getWithMetadata(key);if(JSON.stringify(old?.data)!==JSON.stringify(value))throw fail('Comprovante já existe com conteúdo diferente.',409)}
 }
 async function storeNewProof(store,original,next,b){
  // Não se aceita referência a arquivo que não foi enviado junto da alteração.
  const oldDocs=new Map(original.documents.map(d=>[d.id,d]));
- for(const d of next.documents){const old=oldDocs.get(d.id);if(d.proofId&&old?.proofId===d.proofId&&old.employeeId!==d.employeeId)throw fail('Retire ou substitua o comprovante ao mudar o titular.');}
+ for(const d of next.documents){const old=oldDocs.get(d.id);if(d.proofId&&old?.proofId===d.proofId&&(old.employeeId!==d.employeeId||old.scope!==d.scope))throw fail('Retire ou substitua o comprovante ao mudar o titular.');}
  const added=next.documents.filter(d=>d.proofId&&JSON.stringify(proofMeta(d))!==JSON.stringify(proofMeta(oldDocs.get(d.id))));
  const u=b.proofUpload;
  if(!added.length&&!u)return;
  const repeated=!added.length&&u?next.documents.find(d=>d.id===u.documentId&&d.proofId===u.proofId):null;
  if((added.length!==1&&!repeated)||!u||b.role!=='Profissional de SST'||b.operation!=='record-change')throw fail('Envie o comprovante junto ao documento.',400);
  const d=added[0]||repeated;
- if(u.documentId!==d.id||u.proofId!==d.proofId||typeof u.base64!=='string'||u.base64.length>Math.ceil(PROOF_LIMIT/3)*4||! /^[A-Za-z0-9+/]+={0,2}$/.test(u.base64))throw fail('Comprovante inválido ou muito grande.',400);
+ if(u.documentId!==d.id||u.proofId!==d.proofId)throw fail('Comprovante sem vínculo válido.');
+ if(u.chunked===true)return await storeChunkedProof(store,d,u);
+ if(typeof u.base64!=='string'||u.base64.length>Math.ceil(PROOF_CHUNK/3)*4||! /^[A-Za-z0-9+/]+={0,2}$/.test(u.base64))throw fail('Comprovante inválido ou muito grande.',400);
  const bytes=Buffer.from(u.base64,'base64');
- if(bytes.length!==d.proofBytes||bytes.length>PROOF_LIMIT||bytes.toString('base64')!==u.base64||proofType(bytes)!==d.proofMime)throw fail('Use um PDF, JPG ou PNG válido de até 1 MB.',400);
+ if(bytes.length!==d.proofBytes||bytes.length>PROOF_CHUNK||bytes.toString('base64')!==u.base64||proofType(bytes)!==d.proofMime)throw fail('Use o envio em partes para arquivos maiores.',400);
  const key=proofKey(d.id,d.proofId),value={documentId:d.id,proofId:d.proofId,meta:proofMeta(d),base64:u.base64};
  const saved=await store.setJSON(key,value,{onlyIfNew:true});
  // Uma tentativa repetida com o mesmo identificador só é permitida se os bytes forem idênticos.
@@ -55,7 +101,38 @@ async function readProof(store,key,b){
  if(!doc)throw fail('Comprovante indisponível.',404);
  const blob=await store.getWithMetadata(proofKey(doc.id,doc.proofId));
  if(!blob?.data||JSON.stringify(blob.data.meta)!==JSON.stringify(proofMeta(doc)))throw fail('Arquivo indisponível no armazenamento.',404);
+ if(blob.data.chunks){
+  if(blob.data.chunks!==chunkCount(doc.proofBytes))throw fail('Comprovante inválido.',404);
+  if(b.operation==='proof-read')return json(200,{chunks:blob.data.chunks,bytes:doc.proofBytes});
+  const i=b.index;
+  if(!Number.isInteger(i)||i<0||i>=blob.data.chunks)throw fail('Parte inválida.');
+  const chunk=await store.getWithMetadata(chunkKey(doc.id,doc.proofId,i)),v=chunk?.data;
+  if(!v||v.proofBytes!==doc.proofBytes||v.index!==i)throw fail('Parte indisponível.',404);
+  chunkBytes(v.base64,Math.min(PROOF_CHUNK,doc.proofBytes-i*PROOF_CHUNK));
+  return json(200,{base64:v.base64,index:i});
+ }
+ if(b.operation==='proof-read-chunk')throw fail('Comprovante não dividido.');
  return json(200,{base64:blob.data.base64});
+}
+export async function documentForAnalysis(store,documentId,proofId){
+ const state=await store.getWithMetadata('registros-v6'),doc=state?.data?.documents?.find(d=>d.id===documentId&&d.proofId===proofId);
+ if(!doc||!validProofRef(documentId,proofId))throw fail('Documento não encontrado.',404);
+ if(doc.proofBytes>10_000_000)throw fail('A análise por IA aceita arquivos de até 10 MB. O anexo original permanece salvo.',413);
+ const blob=await store.getWithMetadata(proofKey(doc.id,doc.proofId));
+ if(!blob?.data||JSON.stringify(blob.data.meta)!==JSON.stringify(proofMeta(doc)))throw fail('Arquivo indisponível.',404);
+ let bytes;
+ if(blob.data.chunks){
+  if(blob.data.chunks!==chunkCount(doc.proofBytes))throw fail('Arquivo inválido.',404);
+  const chunks=new Array(blob.data.chunks);
+  await runChunkBatch(chunks.length,async i=>{
+   const part=await store.getWithMetadata(chunkKey(doc.id,doc.proofId,i));const v=part?.data;
+   if(!v||v.index!==i||v.proofBytes!==doc.proofBytes)throw fail('Arquivo incompleto.',404);
+   chunks[i]=chunkBytes(v.base64,Math.min(PROOF_CHUNK,doc.proofBytes-i*PROOF_CHUNK));
+  });
+  bytes=Buffer.concat(chunks);
+ }else bytes=Buffer.from(blob.data.base64,'base64');
+ if(bytes.length!==doc.proofBytes||proofType(bytes)!==doc.proofMime)throw fail('Arquivo inválido.',404);
+ return {mime:doc.proofMime,filename:doc.proofName,base64:bytes.toString('base64')};
 }
 const shape={employees:['name','registration','jobTitle','sector','status','hired'],documents:['type','title','reference','sector','issued','validUntil','owner','note','scope','employeeId','receivedOn','proofId','proofName','proofMime','proofBytes'],risks:['description','sector','category','priority','immediate','photo','status'],incidents:['type','description','sector','occurred','severity','immediate','photo',...INV_FIELDS],wellbeing:['sector','mood','note'],psych:['topic','level'],surveys:['answers'],epis:['type','item','ca','quantity','sector','destination','replaceDate','note'],trainings:['type','title','sector','planned','participants','status','hours','validUntil','note'],confidential:['category','description','status'],history:['recordId','group','text','role']};
 function validate(g,v){if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id.length>100||typeof v.date!=='string'||v.date.length>50)throw fail('Registro inválido.');for(const [k,x] of Object.entries(v)){if(!['id','date',...shape[g]].includes(k))throw fail('Campo de registro inválido.');if(k==='answers'){if(!Array.isArray(x)||x.length!==6||x.some(a=>!Number.isInteger(a)||a<1||a>4))throw fail('Questionário inválido.');continue}if(typeof x!=='string'&&typeof x!=='number')throw fail('Valor inválido.');if(k==='photo'){if(typeof x!=='string'||x.length>850000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))throw fail('Fotografia inválida ou muito grande.')}else if(String(x).length>1000)throw fail('Campo muito longo.')}
@@ -146,7 +223,7 @@ function prepareRecordUndo(original,b,now){
  if(b.role==='CEO')throw fail('Perfil somente de consulta.',403);
  if(typeof b.id!=='string'||!validToken(b.undoToken))throw fail('Comprovante indisponível.',410);
  const grants=activeRecordGrants(original,now),entry=grants.find(x=>x.id===b.id);
- if(!sameGrant(entry,b.role,undoHash(b.undoToken)))throw fail('Prazo de 2 minutos encerrado ou comprovante indisponível.',410);
+ if(!sameGrant(entry,b.role,undoHash(b.undoToken)))throw fail('Prazo de 5 segundos encerrado ou comprovante indisponível.',410);
  if(entry.invalidated)throw fail('O emissor retirou este relato. Não é possível restaurá-lo.',409);
  if(entry.withdrawn)return {next:original,unchanged:true};
  if(entry.delta.some(d=>d.g==='epis'||d.g==='history'&&(d.before?.group==='epis'||original.history.some(h=>h.id===d.id&&h.group==='epis'))))throw fail('Módulo desativado.',403);
@@ -171,7 +248,7 @@ function prepareRecordUndo(original,b,now){
 }
 const json=(status,obj)=>new Response(JSON.stringify(obj),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 // Comprovantes efêmeros internos: nunca retornados na leitura de registros.
-export const UNDO_WINDOW_MS=120000;
+export const UNDO_WINDOW_MS=5000;
 const undoHash=token=>createHash('sha256').update(token).digest('hex');
 const validToken=token=>typeof token==='string'&&/^[a-f0-9]{64}$/.test(token);
 const activeGrants=(data,now)=>(Array.isArray(data._confidentialUndo)?data._confidentialUndo:[]).filter(x=>x&&typeof x.until==='number'&&x.until>now);
@@ -197,7 +274,7 @@ function prepareConfidentialUndo(original,b,now){
  if(!canWrite(b.role,'confidential'))throw fail('Seu perfil não pode desfazer relatos.',403);
  if(typeof b.id!=='string'||!validToken(b.undoToken))throw fail('Não é possível desfazer este envio.',410);
  const grants=activeGrants(original,now),entry=grants.find(x=>x.id===b.id);
- if(!sameGrant(entry,b.role,undoHash(b.undoToken)))throw fail('Prazo de 2 minutos encerrado ou comprovante indisponível.',410);
+ if(!sameGrant(entry,b.role,undoHash(b.undoToken)))throw fail('Prazo de 5 segundos encerrado ou comprovante indisponível.',410);
  if(entry.withdrawn)return {next:original,unchanged:true};
  const next=structuredClone(original);
  next.confidential=next.confidential.filter(x=>x.id!==b.id);
@@ -214,7 +291,17 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
   if(!checkRole(b?.role,b?.code,env,clock()))return json(401,{error:'Código de acesso incorreto para este perfil.'});
   try{
    const store=getStore({name:'sst-conecta-v6',consistency:'strong'}),key='registros-v6';
-   if(b.operation==='proof-read')return await readProof(store,key,b);
+   const identity=individualIdentity(b.role,b.code,env,clock());
+   if(identity&&b.role==='Colaborador')b.followToken=individualFollowToken(identity,env);
+   if(b.operation==='report-query'){
+    if(!general(b.role))return json(403,{error:'Relatório restrito ao seu perfil.'});
+    let filters;try{filters=normalizeReportFilter(b.filters)}catch(err){return json(400,{error:err.message})}
+    const snapshot=await store.getWithMetadata(key);
+    return json(200,{metrics:reportMetrics(filterReportData(snapshot?.data||empty(),filters),new Date(clock()),b.role==='CEO'?'strategic':'technical')});
+   }
+
+   if(b.operation==='proof-upload-chunk')return await stageProofChunk(store,b);
+   if(['proof-read','proof-read-chunk'].includes(b.operation))return await readProof(store,key,b);
    if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock);
    if(PUSH_OPERATIONS.includes(b.operation))return json(200,await processPush(store,b,clock));
    if(b.operation==='follow-read'){if(b.role!=='Colaborador')return json(403,{error:'Área exclusiva do colaborador.'});if(!ownerHash(b.followToken))return json(400,{error:'Identificador de acompanhamento inválido.'});if(typeof store.getRevision==='function'&&b.knownFollowRevision){const rev=await store.getRevision(key)||'empty';if(rev===b.knownFollowRevision)return json(200,{revision:rev,unchanged:true});}const state=await store.getWithMetadata(key);return json(200,{items:ownFollowups(state?.data||empty(),b),revision:state?.etag||'empty'});}
@@ -226,7 +313,7 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
     }
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'});
     const session=b.requestSession===true?issueSession(b.role,b.code,env,clock()):null;
-    return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty',...(session?{session}: {})});
+    return json(200,{data:visible(state?.data||empty(),b.role),revision:state?.etag||'empty',...(session?{session}: {}),...(identity?{identity,followToken:b.role==='Colaborador'?b.followToken:undefined}:{})});
    }
    if(b.proofUpload&&b.operation!=='record-change')throw fail('Comprovante inválido.');
    if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo',...FOLLOW_WRITES].includes(b.operation))return json(400,{error:'Operação inválida.'});
@@ -241,6 +328,10 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
     else if(['record-change','record-delete'].includes(b.operation))result=prepareRevision(original,b,now);
     else result={next:applyChanges(original,b.changes,b.role)};
     if(!result.unchanged){
+     if(!['confidential-submit','confidential-undo'].includes(b.operation)){
+      const trail=inverseChanges(original,result.next).filter(x=>x.g!=='history'&&x.g!=='confidential'&&x.g!=='wellbeing'&&x.g!=='psych'&&x.g!=='surveys'&&x.g!=='epis').map(x=>({id:randomUUID(),date:new Date(now).toISOString(),role:b.role,actor:identity?.name||'Perfil demonstrativo',accountId:identity?.login||'',group:x.g,recordId:x.id,action:b.operation==='record-undo'?'Desfazer':!x.before?'Criação':x.expected===null?'Exclusão':'Alteração'}));
+      if(trail.length)result.next._audit=[...(Array.isArray(original._audit)?original._audit:[]),...trail].slice(-1000);
+     }
      registerFollowups(original,result.next,b,now);
      if(Array.isArray(result.next._confidentialUndo))result.next._confidentialUndo=activeGrants(result.next,now);
      if(Array.isArray(result.next._recordUndo))result.next._recordUndo=activeRecordGrants(result.next,now);
