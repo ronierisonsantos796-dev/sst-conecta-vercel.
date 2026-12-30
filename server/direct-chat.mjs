@@ -1,11 +1,28 @@
 import {createHash,randomUUID} from 'node:crypto';
-export const DM_OPERATIONS=['dm-sync','dm-send','dm-delete','dm-manage','dm-read','dm-unread'];
+export const DM_OPERATIONS=['dm-sync','dm-send','dm-delete','dm-manage','dm-read','dm-unread','dm-attend','dm-rate'];
 const KEY='direct-chat-v1',MAX_MESSAGES=1000,MAX_THREADS=100;
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const clean=(x,max)=>{if(typeof x!=='string')throw fail('Mensagem ou apelido inválido.');const s=x.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim();if(!s||s.length>max)throw fail('Texto deve ter entre 1 e '+max+' caracteres.');return s};
 const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{12,80}$/.test(x);
 function actor(b){if(typeof b.actorToken!=='string'||!(/^[a-f0-9]{64}$/).test(b.actorToken))throw fail('Identificador do perfil inválido.');return createHash('sha256').update('direct:'+b.role+':'+b.actorToken).digest('hex')}
 const isSST=b=>b.role==='Profissional de SST';
+const SERVICE_STATES=['pending','active','resolved'];
+function service(t){
+ const last=t.messages.at(-1);
+ return {status:SERVICE_STATES.includes(t.serviceStatus)?t.serviceStatus:last?.role==='Profissional de SST'?'active':'pending',cycle:Number.isSafeInteger(t.serviceCycle)&&t.serviceCycle>0?t.serviceCycle:1,rating:Array.isArray(t.ratings)?t.ratings.find(r=>r.cycle===(t.serviceCycle||1))?.value||null:null};
+}
+function setService(t,status,now){
+ const old=service(t);
+ t.serviceCycle=old.cycle+(old.status==='resolved'&&status!=='resolved'?1:0);
+ t.serviceStatus=status;
+ t.serviceUpdated=now;
+}
+function readByReceiver(t,m){
+ const through=m.role==='Profissional de SST'
+  ?Math.max(t.views.find(v=>v.actor===t.owner)?.readThrough||0,t.ownerAnsweredThrough||0)
+  :Math.max(t.sstReadThrough||0,t.sstAnsweredThrough||0);
+ return m.seq<=through;
+}
 // A posse dos tokens anteriores comprova autoria; nomes nunca servem para isso.
 function actorHashes(b,hash){
  const hashes=new Set([hash]);
@@ -31,7 +48,7 @@ function active(rows,now){
   // Only the owner and authorized SST staff can have a view on this thread.
   // Migrate older read receipts without depending on a specific staff alias.
   const sstReadThrough=Math.max(0,Number.isSafeInteger(t.sstReadThrough)?t.sstReadThrough:0,...views.filter(v=>v.actor!==t.owner).map(v=>Number.isSafeInteger(v.readThrough)?v.readThrough:0));
-  return {...t,sequence,views,messages,sstReadThrough:Math.min(sequence,sstReadThrough),
+  return {...t,serviceStatus:service(t).status,serviceCycle:service(t).cycle,sequence,views,messages,sstReadThrough:Math.min(sequence,sstReadThrough),
    sstAnsweredThrough:Math.max(latestSST,migrated&&Number.isSafeInteger(t.sstAnsweredThrough)?t.sstAnsweredThrough:0),
    ownerAnsweredThrough:Math.max(latestOwner,migrated&&Number.isSafeInteger(t.ownerAnsweredThrough)?t.ownerAnsweredThrough:0)};
  });
@@ -56,8 +73,8 @@ function view(threads,b,hash,revision){
  const thread=findThread(threads,b,hash),p=thread?personal(thread,hash):null,authors=actorHashes(b,hash);
  return {revision:revision||'empty',threads:isSST(b)?threads.slice().sort((a,c)=>c.updated-a.updated).flatMap(t=>{
   const x=personal(t,hash);
-  return x.hidden?[]:[{id:t.id,name:t.name,role:t.role,avatar:t.avatar,updated:t.updated,archived:x.archived,lastRole:x.messages.at(-1)?.role||null}];
- }):[],thread:thread&&!p.hidden?{id:thread.id,name:thread.name,role:thread.role,avatar:thread.avatar,sequence:thread.sequence,archived:p.archived,messages:p.messages.map(m=>({id:m.id,name:m.name,role:m.role,avatar:m.avatar,at:m.at,seq:m.seq,text:m.text,mine:authors.has(m.actor)}))}:null};
+  return x.hidden?[]:[{id:t.id,name:t.name,role:t.role,avatar:t.avatar,updated:t.updated,archived:x.archived,lastRole:x.messages.at(-1)?.role||null,service:service(t)}];
+ }):[],thread:thread&&!p.hidden?{id:thread.id,name:thread.name,role:thread.role,avatar:thread.avatar,sequence:thread.sequence,archived:p.archived,service:service(thread),messages:p.messages.map(m=>({id:m.id,name:m.name,role:m.role,avatar:m.avatar,at:m.at,seq:m.seq,text:m.text,mine:authors.has(m.actor),read:readByReceiver(thread,m)}))}:null};
 }
 function manage(t,b,hash){
  const action=b.action;
@@ -84,8 +101,9 @@ export async function processDirect(store,b,clock=Date.now){
   if(typeof store.getRevision==='function'&&b.knownDmRevision){const rev=await store.getRevision(KEY)||'empty';if(rev===b.knownDmRevision)return{unchanged:true,revision:rev}}
   const s=await store.getWithMetadata(KEY);return view(active(s?.data?.threads,now),b,hash,s?.etag);
  }
- const managing=b.operation==='dm-manage',reading=b.operation==='dm-read',unreading=b.operation==='dm-unread';
- if(!managing&&!reading&&!validId(b.id))throw fail('Identificador de mensagem inválido.');
+ const managing=b.operation==='dm-manage',reading=b.operation==='dm-read',unreading=b.operation==='dm-unread',attending=b.operation==='dm-attend',rating=b.operation==='dm-rate';
+ if(attending&&!isSST(b)||rating&&isSST(b))throw fail('Perfil sem permissão para esta ação.',403);
+ if(!managing&&!reading&&!attending&&!rating&&!validId(b.id))throw fail('Identificador de mensagem inválido.');
  const sending=b.operation==='dm-send',name=sending?clean(b.name,40):'',text=sending?clean(b.text,500):'',avatar=sending?b.avatar:'initial';
  if(sending&&!(typeof avatar==='string'&&/^(initial|p[1-9])$/.test(avatar)))throw fail('Avatar inválido.');
  for(let i=0;i<7;i++){
@@ -96,7 +114,25 @@ export async function processDirect(store,b,clock=Date.now){
    if(threads.length>=MAX_THREADS)throw fail('Limite de conversas da demonstração atingido.',413);
    t={id:randomUUID(),owner:hash,role:b.role,name,avatar,updated:now,sequence:0,views:[],messages:[]};threads.push(t);
   }
-  if(reading||unreading){
+  if(attending||rating){
+   if(personal(t,hash).hidden)throw fail('Conversa indisponível.',404);
+   const current=service(t);
+   if(attending){
+    if(!SERVICE_STATES.includes(b.status))throw fail('Situação inválida.');
+    if(b.through!==t.sequence||b.cycle!==current.cycle||b.previous!==current.status)throw fail('O atendimento mudou. Atualize a conversa.',409);
+    if(current.status===b.status)return view(threads,b,hash,s?.etag);
+    if(current.status==='resolved'&&b.status!=='pending'||current.status==='active'&&b.status==='pending')throw fail('Transição de atendimento inválida.',409);
+    setService(t,b.status,now);
+    if(b.status==='resolved'){
+     const v=preferences(t,hash);v.readThrough=t.sequence;t.sstReadThrough=t.sequence;delete v.unreadId;delete v.unreadAtSequence;
+    }
+   }else{
+    if(!Number.isInteger(b.value)||b.value<1||b.value>5)throw fail('Avalie de 1 a 5.');
+    if(current.status!=='resolved'||b.cycle!==current.cycle)throw fail('O atendimento precisa estar concluído.',409);
+    if(current.rating!==null)throw fail('Este atendimento já foi avaliado.',409);
+    t.ratings=[...(Array.isArray(t.ratings)?t.ratings:[]),{cycle:current.cycle,value:b.value,at:now}].slice(-50);
+   }
+  }else if(reading||unreading){
    if(personal(t,hash).hidden)throw fail('Conversa indisponível.',404);
    const old=t.views.find(v=>v.actor===hash)||{},state=readState(t,b,hash);
    if(reading){
@@ -122,6 +158,9 @@ export async function processDirect(store,b,clock=Date.now){
    if(found){if(!authors.has(found.actor)||found.text!==text)throw fail('Identificador já utilizado.',409);return view(threads,b,hash,s?.etag)}
    if(t.messages.some(m=>authors.has(m.actor)&&m.at>now-1500))throw fail('Aguarde um instante antes de enviar outra mensagem.',429);
    if(t.messages.length>=MAX_MESSAGES)throw fail('Limite do histórico desta conversa atingido. Remova mensagens próprias que não precisa manter.',413);
+   const prior=service(t);
+   if(isSST(b))setService(t,'active',now);
+   else if(prior.status==='resolved'||!t.serviceStatus)setService(t,prior.status==='active'?'active':'pending',now);
    t.messages.push({id:b.id,actor:hash,name,role:b.role,text,avatar,at:now,seq:++t.sequence});
    const v=preferences(t,hash);v.readThrough=t.sequence;delete v.unreadId;delete v.unreadAtSequence;
    if(isSST(b)){t.sstAnsweredThrough=t.sequence;t.sstReadThrough=t.sequence}else t.ownerAnsweredThrough=t.sequence;
