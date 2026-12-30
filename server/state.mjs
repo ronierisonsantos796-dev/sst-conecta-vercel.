@@ -4,7 +4,7 @@ import {checkRole,codesConfigured,safeEqual,issueSession} from './access.mjs';
 import {FOLLOW_WRITES,registerFollowups,managerFollowups,ownFollowups,prepareFollowup,ownerHash} from './followups.mjs';
 import {PUSH_OPERATIONS,processPush,sendFollowPush} from './webpush.mjs';
 import {reportMetrics,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
-export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential'];
+export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential','documents'];
 const ALL=[...GROUPS,'history'],general=r=>r==='CEO'||r==='Profissional de SST';
 export const empty=()=>Object.fromEntries(ALL.map(g=>[g,[]]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
@@ -16,14 +16,24 @@ export function visible(data,role){
 }
 function canWrite(role,g){if(g==='epis')return false;return role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g)||role==='Colaborador'&&['risks','incidents','wellbeing','psych','surveys','confidential'].includes(g)}
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
-const shape={risks:['description','sector','category','priority','immediate','photo','status'],incidents:['type','description','sector','occurred','severity','immediate','photo'],wellbeing:['sector','mood','note'],psych:['topic','level'],surveys:['answers'],epis:['type','item','ca','quantity','sector','destination','replaceDate','note'],trainings:['type','title','sector','planned','participants','status','hours','validUntil','note'],confidential:['category','description','status'],history:['recordId','group','text','role']};
+const DOC_TYPES=['ASO','Certificado de treinamento','Documento de SST','Outro'];
+const INV_FIELDS=['investigationStatus','investigationFacts','investigationEvidence','investigationFactors','investigationActions','investigationOwner','investigationDue','investigationVerification'];
+const validDate=s=>{if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===s};
+const required=(v,keys)=>keys.every(k=>typeof v[k]==='string'&&v[k].trim());
+const normalizeState=original=>({...original,...Object.fromEntries(ALL.map(g=>[g,Array.isArray(original?.[g])?original[g]:[]]))});
+const shape={documents:['type','title','reference','sector','issued','validUntil','owner','note'],risks:['description','sector','category','priority','immediate','photo','status'],incidents:['type','description','sector','occurred','severity','immediate','photo',...INV_FIELDS],wellbeing:['sector','mood','note'],psych:['topic','level'],surveys:['answers'],epis:['type','item','ca','quantity','sector','destination','replaceDate','note'],trainings:['type','title','sector','planned','participants','status','hours','validUntil','note'],confidential:['category','description','status'],history:['recordId','group','text','role']};
 function validate(g,v){if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id.length>100||typeof v.date!=='string'||v.date.length>50)throw fail('Registro inválido.');for(const [k,x] of Object.entries(v)){if(!['id','date',...shape[g]].includes(k))throw fail('Campo de registro inválido.');if(k==='answers'){if(!Array.isArray(x)||x.length!==6||x.some(a=>!Number.isInteger(a)||a<1||a>4))throw fail('Questionário inválido.');continue}if(typeof x!=='string'&&typeof x!=='number')throw fail('Valor inválido.');if(k==='photo'){if(typeof x!=='string'||x.length>850000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))throw fail('Fotografia inválida ou muito grande.')}else if(String(x).length>1000)throw fail('Campo muito longo.')}
+ if(g==='documents'&&(!required(v,['title','reference','owner'])||!DOC_TYPES.includes(v.type)||!['Produção','Manutenção','Expedição','Administrativo','Logística','Outro'].includes(v.sector)||!validDate(v.issued)||!validDate(v.validUntil)||v.validUntil<v.issued))throw fail('Documento inválido: confira a categoria, referência, responsável e datas.');
+ if(g==='incidents'&&INV_FIELDS.some(k=>Object.hasOwn(v,k))){
+  if(!['Em investigação','Ações planejadas','Em acompanhamento','Concluída'].includes(v.investigationStatus)||!required(v,['investigationFacts','investigationFactors','investigationActions','investigationOwner'])||!validDate(v.investigationDue)||v.investigationStatus==='Concluída'&&!required(v,['investigationVerification']))throw fail('Investigação incompleta ou inválida.');
+  if(INV_FIELDS.some(k=>Object.hasOwn(v,k)&&typeof v[k]!=='string'))throw fail('Campo de investigação inválido.');
+ }
  if(g==='confidential'&&(!CHANNEL_CATEGORIES.includes(v.category)||typeof v.description!=='string'||!v.description.trim()||v.description.length>500||!CHANNEL_STATUSES.includes(v.status)))throw fail('Relato inválido.');
  if(g==='surveys'&&!Array.isArray(v.answers))throw fail('Questionário incompleto.');
  if(g==='epis'&&(!['Entrada','Entrega'].includes(v.type)||!Number.isInteger(Number(v.quantity))||Number(v.quantity)<1))throw fail('Movimentação de EPI inválida.');
  if(g==='trainings'&&(!Number.isInteger(Number(v.participants))||Number(v.participants)<0))throw fail('Participações inválidas.');
 }
-export function applyChanges(original,changes,role){if(!Array.isArray(changes)||changes.length>12||!changes.length)throw fail('Alterações inválidas.');const data=structuredClone(original);for(const ch of changes){const g=ch?.group,v=ch?.value;if(!ALL.includes(g))throw fail('Módulo inválido.');if(g==='epis'||g==='history'&&v?.group==='epis')throw fail('Módulo desativado.',403);validate(g,v);
+export function applyChanges(original,changes,role){if(!Array.isArray(changes)||changes.length>12||!changes.length)throw fail('Alterações inválidas.');const data=structuredClone(normalizeState(original));for(const ch of changes){const g=ch?.group,v=ch?.value;if(!ALL.includes(g))throw fail('Módulo inválido.');if(g==='epis'||g==='history'&&v?.group==='epis')throw fail('Módulo desativado.',403);if(g==='incidents'&&role!=='Profissional de SST'&&INV_FIELDS.some(k=>Object.hasOwn(v||{},k)))throw fail('Investigação exclusiva do perfil SST.',403);validate(g,v);
  if(g==='history'){if(v.group==='confidential')throw fail('Histórico de relatos não permitido.',403);if(role==='CEO'||(role!=='Profissional de SST'&&!canWrite(role,v.group))||ch.before||v.role!==role)throw fail('Alteração de histórico não autorizada.',403);if(!data[v.group]?.some(r=>r.id===v.recordId))throw fail('Registro de origem não encontrado.')}
  else if(!canWrite(role,g))throw fail('Seu perfil não pode alterar este módulo.',403);
  if(role!=='Profissional de SST'&&!(role==='RH'&&g==='confidential')&&ch.before)throw fail('Seu perfil não pode alterar registros existentes.',403);
@@ -174,7 +184,7 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
    }
    if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo',...FOLLOW_WRITES].includes(b.operation))return json(400,{error:'Operação inválida.'});
    for(let tries=0;tries<5;tries++){
-    const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'}),original=state?.data||empty(),now=clock();
+    const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'}),original=normalizeState(state?.data||empty()),now=clock();
     if(Array.isArray(original._recordUndo))original._recordUndo=activeRecordGrants(original,now);
     let result;
     if(b.operation==='confidential-submit')result=prepareConfidentialSubmit(original,b,now);
