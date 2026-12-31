@@ -1,4 +1,4 @@
-// SST Conecta – deploy reproducível do frontend validado de 30/12/2026.
+// SST Conecta – deploy reproducível do frontend validado de 31/12/2026.
 // O código-fonte original em src/ e o backend em server/ e api/ permanecem intactos.
 // Este build distribui exclusivamente a versão empacotada do frontend.
 const fs = require('node:fs');
