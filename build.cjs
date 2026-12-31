@@ -1,4 +1,4 @@
-// SST Conecta – deploy reproducível do frontend empresarial de 31/12/2026.
+// SST Conecta – deploy reproducível do frontend final de 31/12/2026.
 // O código-fonte original em src/ não precisa ser enviado. Atualize server/ e api/ conforme o guia.
 // Este build distribui exclusivamente a versão empacotada do frontend.
 const fs = require('node:fs');
