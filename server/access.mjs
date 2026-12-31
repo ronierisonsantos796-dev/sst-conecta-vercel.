@@ -39,6 +39,7 @@ export function accountsFromEnv(env=process.env){
   for(const a of rows){
    if(!a||!LOGIN_RE.test(a.login)||ids.has(a.login)||typeof a.name!=='string'||!a.name.trim()||a.name.length>40||!ALL_ROLES.includes(a.role)||typeof a.hash!=='string'||!/^pbkdf2-sha256:600000:[a-f0-9]{32}:[a-f0-9]{64}$/.test(a.hash))throw Error();
    if(a.companyId!==undefined&&!validCompanyId(a.companyId)||a.companyName!==undefined&&(typeof a.companyName!=='string'||!a.companyName.trim()||a.companyName.length>80))throw Error();
+   if(a.totp!==undefined&&(typeof a.totp!=='string'||! /^[A-Z2-7]{32}$/.test(a.totp)))throw Error();
    ids.add(a.login);
   }
   const companies=new Set(rows.map(companyId));
@@ -47,16 +48,25 @@ export function accountsFromEnv(env=process.env){
  }catch{}
  cachedAccountsRaw=raw;cachedAccountsValue=result;return result;
 }
-const accountSign=(a,body,env)=>createHmac('sha256',sessionKey(env)).update(JSON.stringify(['sst-account-v1',a.login,a.name,a.role,a.hash,companyId(a),a.companyName||'',body])).digest('hex');
-export function authenticateIndividual(login,password,env=process.env,now=Date.now()){
+const accountSign=(a,body,env)=>createHmac('sha256',sessionKey(env)).update(JSON.stringify(['sst-account-v1',a.login,a.name,a.role,a.hash,companyId(a),a.companyName||'',...(a.totp?[a.totp]:[]),body])).digest('hex');
+export function totpCounter(secret,code,now=Date.now()){
+ if(typeof secret!=='string'||! /^[A-Z2-7]{32}$/.test(secret)||typeof code!=='string'||! /^\d{6}$/.test(code))return null;
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let value=0,bits=0;const raw=[];
+ for(const c of secret){value=(value<<5)|alphabet.indexOf(c);bits+=5;if(bits>=8){bits-=8;raw.push((value>>bits)&255)}}
+ const t=Math.floor(now/30000);
+ for(const counter of [t,t-1,t+1]){if(counter<0)continue;const buf=Buffer.alloc(8);buf.writeBigUInt64BE(BigInt(counter));const mac=createHmac('sha1',Buffer.from(raw)).update(buf).digest(),offset=mac[mac.length-1]&15;const n=(mac.readUInt32BE(offset)&0x7fffffff)%1_000_000;if(safeEqual(String(n).padStart(6,'0'),code))return counter}
+ return null;
+}
+export function authenticateIndividual(login,password,env=process.env,now=Date.now(),otp=''){
  if(!individualMode(env)||!codesConfigured(env)||typeof login!=='string'||typeof password!=='string'||password.length>256)return null;
  const user=login.trim().toLowerCase(),a=accountsFromEnv(env).find(x=>x.login===user);
  const salt=a?a.hash.split(':')[2]:'574fcb90d34b410c94bc6eebf54135bc';
  const actual=pbkdf2Sync(password,Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex');
  if(!a||!safeEqual(actual,a.hash.split(':')[3]))return null;
+ const mfaCounter=a.totp?totpCounter(a.totp,otp,now):null;if(a.totp&&mfaCounter===null)return {mfaRequired:true};
  const body='s2.'+Buffer.from(a.login).toString('base64url')+'.'+(now+SESSION_AGE)+'.'+randomBytes(24).toString('hex');
  const identity={login:a.login,name:a.name,role:a.role,companyId:companyId(a),companyName:a.companyName||(companyId(a)==='default'?'Empresa principal':companyId(a))};
- return {identity,session:body+'.'+accountSign(a,body,env)};
+ return {identity,session:body+'.'+accountSign(a,body,env),...(mfaCounter!==null?{mfaCounter}:{})};
 }
 export function individualIdentity(role,code,env=process.env,now=Date.now()){
  if(!individualMode(env)||!sessionKey(env)||typeof code!=='string'||!/^s2\.[A-Za-z0-9_-]{4,80}\.\d{13}\.[a-f0-9]{48}\.[a-f0-9]{64}$/.test(code))return null;

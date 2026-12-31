@@ -6,7 +6,7 @@ import {CALL_OPERATIONS,processCalls} from './calls.mjs';
 import { DM_OPERATIONS,processDirect,directInbox } from './direct-chat.mjs';
 
 export const SOCIAL_API_VERSION=1;
-export const CHAT_SYNC_REVISION='empresarial-2026-12-31';
+export const CHAT_SYNC_REVISION='final-2026-12-31';
 export const SOCIAL_ROOM='Geral';
 export const ONLINE_TTL=120000;
 export const HEARTBEAT_MIN=30000;

@@ -25,8 +25,15 @@ export function authHandler(getStore,env=process.env,clock=()=>Date.now()){
    const store=getStore(),now=clock(),key=(kind,v)=>'auth-rate:'+createHash('sha256').update(kind+':'+v).digest('hex');
    const ip=ctx?.ip||req.headers.get('x-vercel-forwarded-for')?.split(',')[0]||'unknown';
    if(!await reserve(store,key('network',ip),50,now)||!await reserve(store,key('account',b.login.trim().toLowerCase()),8,now))return json(429,{error:'Muitas tentativas. Aguarde alguns minutos.'});
-   const result=authenticateIndividual(b.login,b.password,env,now);
+   const result=authenticateIndividual(b.login,b.password,env,now,b.otp);
    if(!result)return json(401,{error:'Usuário ou senha incorretos.'});
+   if(result.mfaRequired)return json(401,{error:'Informe o código de 6 dígitos do seu autenticador.',mfaRequired:true});
+   if(result.mfaCounter!==undefined){
+    const key='mfa-replay:'+createHash('sha256').update(result.identity.login+':'+result.mfaCounter).digest('hex');
+    const reserved=await store.setJSON(key,{used:true},{onlyIfNew:true,ttlSeconds:120});
+    if(!reserved.modified)return json(401,{error:'Código já utilizado. Aguarde o próximo código.',mfaRequired:true});
+    delete result.mfaCounter;
+   }
    return json(200,{...result,...(result.identity.role==='Colaborador'?{followToken:individualFollowToken(result.identity,env)}:{})});
   }catch{return json(503,{error:'Autenticação temporariamente indisponível.'})}
  };
