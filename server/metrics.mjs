@@ -1,6 +1,13 @@
 // Only fixed labels and numeric aggregates leave the server for the executive profile/AI.
 export const CHANNEL_CATEGORIES=['Condição insegura','Respeito e convivência','Organização do trabalho','Sugestão de prevenção','Outro'];
 export const CHANNEL_STATUSES=['Recebido','Em análise','Encerrado'];
+export function actionPerformance(d,now=new Date()){
+ const actions=Array.isArray(d?.actions)?d.actions:[],risks=Array.isArray(d?.risks)?d.risks:[],day=new Date(now).toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
+ const completed=actions.filter(x=>x.status==='Concluído'),open=actions.filter(x=>x.status!=='Concluído'),linked=new Set(actions.filter(x=>x.sourceGroup==='risks').map(x=>x.sourceId));
+ const onTime=completed.filter(x=>x.completedOn&&x.when&&x.completedOn<=x.when).length;
+ const riskCovered=risks.filter(x=>linked.has(x.id)).length;
+ return {total:actions.length,completed:completed.length,open:open.length,overdue:open.filter(x=>x.when&&x.when<day).length,highOpen:open.filter(x=>x.priority==='Alta').length,onTime,verified:completed.filter(x=>String(x.verification||'').trim()).length,risks:risks.length,riskCovered,completionRate:actions.length?Math.round(100*completed.length/actions.length):null,onTimeRate:completed.length?Math.round(100*onTime/completed.length):null,riskCoverage:risks.length?Math.round(100*riskCovered/risks.length):null};
+}
 export function reportMetrics(d,now=new Date(),scope='technical'){
  const a=g=>Array.isArray(d[g])?d[g]:[], count=(g,k,labels)=>labels.map(l=>[l,a(g).filter(x=>x[k]===l).length]);
  const strategic=scope==='strategic';
@@ -9,7 +16,7 @@ export function reportMetrics(d,now=new Date(),scope='technical'){
  for(let i=5;i>=0;i--){const x=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-i,1)),k=x.toISOString().slice(0,7);months.push([k,0,0,0])}
  for(const [g] of groups)for(const x of a(g)){const raw=String(x.date||''),m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/),key=m?m[3]+'-'+m[2]:raw.slice(0,7);const row=months.find(y=>y[0]===key);if(row){row[1]++;if(g==='risks')row[2]++;if(g==='incidents')row[3]++}}
  const surveyed=a('surveys').length;
- return {scope:strategic?'strategic':'technical',totals,total:totals.reduce((s,x)=>s+x[1],0),openRisks:a('risks').filter(x=>x.status!=='Concluído').length,openHighRisks:a('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length,
+ return {scope:strategic?'strategic':'technical',actionPerformance:actionPerformance(d,now),totals,total:totals.reduce((s,x)=>s+x[1],0),openRisks:a('risks').filter(x=>x.status!=='Concluído').length,openHighRisks:a('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length,
  riskStatus:count('risks','status',['Aberto','Em andamento','Concluído']),riskPriority:count('risks','priority',['Alta','Média','Baixa']),riskCategory:count('risks','category',['Acidente','Físico','Químico','Biológico','Ergonômico','Psicossocial','Outro']),
  riskSector:count('risks','sector',['Produção','Manutenção','Expedição','Administrativo','Logística','Outro']),
  incidents:count('incidents','type',['Acidente','Incidente','Quase acidente']),
@@ -64,7 +71,7 @@ export function normalizeReportFilter(v={}){
 }
 export function filterReportData(data,filters={}){
  const f=normalizeReportFilter(filters),out={...data};
- for(const g of ['risks','incidents','wellbeing','psych','surveys','trainings','confidential','documents','employees']){
+ for(const g of ['risks','incidents','wellbeing','psych','surveys','trainings','confidential','documents','employees','actions']){
   out[g]=(Array.isArray(data[g])?data[g]:[]).filter(x=>{
    const date=reportDate(g==='incidents'?(x.occurred||x.date):g==='trainings'?(x.planned||x.date):g==='documents'?(x.issued||x.date):g==='employees'?(x.hired||x.date):x.date);
    if(f.sector&&x.sector!==f.sector)return false;

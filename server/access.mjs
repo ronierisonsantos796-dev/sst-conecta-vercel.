@@ -1,3 +1,4 @@
+import {companyId,validCompanyId} from './tenant.mjs';
 import { timingSafeEqual, createHmac, randomBytes, pbkdf2Sync, createHash } from 'node:crypto';
 // Somente para a demonstração acadêmica: três PINs distintos. Acesso de
 // colaborador é aberto, mas a função de registros mantém permissões no servidor.
@@ -37,14 +38,16 @@ export function accountsFromEnv(env=process.env){
   const ids=new Set();
   for(const a of rows){
    if(!a||!LOGIN_RE.test(a.login)||ids.has(a.login)||typeof a.name!=='string'||!a.name.trim()||a.name.length>40||!ALL_ROLES.includes(a.role)||typeof a.hash!=='string'||!/^pbkdf2-sha256:600000:[a-f0-9]{32}:[a-f0-9]{64}$/.test(a.hash))throw Error();
+   if(a.companyId!==undefined&&!validCompanyId(a.companyId)||a.companyName!==undefined&&(typeof a.companyName!=='string'||!a.companyName.trim()||a.companyName.length>80))throw Error();
    ids.add(a.login);
   }
-  if(!rows.some(a=>a.role==='Profissional de SST'))throw Error();
+  const companies=new Set(rows.map(companyId));
+  for(const id of companies){const members=rows.filter(a=>companyId(a)===id);if(!members.some(a=>a.role==='Profissional de SST')||new Set(members.map(a=>a.companyName||'')).size>1)throw Error();}
   result=rows;
  }catch{}
  cachedAccountsRaw=raw;cachedAccountsValue=result;return result;
 }
-const accountSign=(a,body,env)=>createHmac('sha256',sessionKey(env)).update(JSON.stringify(['sst-account-v1',a.login,a.name,a.role,a.hash,body])).digest('hex');
+const accountSign=(a,body,env)=>createHmac('sha256',sessionKey(env)).update(JSON.stringify(['sst-account-v1',a.login,a.name,a.role,a.hash,companyId(a),a.companyName||'',body])).digest('hex');
 export function authenticateIndividual(login,password,env=process.env,now=Date.now()){
  if(!individualMode(env)||!codesConfigured(env)||typeof login!=='string'||typeof password!=='string'||password.length>256)return null;
  const user=login.trim().toLowerCase(),a=accountsFromEnv(env).find(x=>x.login===user);
@@ -52,17 +55,17 @@ export function authenticateIndividual(login,password,env=process.env,now=Date.n
  const actual=pbkdf2Sync(password,Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex');
  if(!a||!safeEqual(actual,a.hash.split(':')[3]))return null;
  const body='s2.'+Buffer.from(a.login).toString('base64url')+'.'+(now+SESSION_AGE)+'.'+randomBytes(24).toString('hex');
- const identity={login:a.login,name:a.name,role:a.role};
+ const identity={login:a.login,name:a.name,role:a.role,companyId:companyId(a),companyName:a.companyName||(companyId(a)==='default'?'Empresa principal':companyId(a))};
  return {identity,session:body+'.'+accountSign(a,body,env)};
 }
 export function individualIdentity(role,code,env=process.env,now=Date.now()){
  if(!individualMode(env)||!sessionKey(env)||typeof code!=='string'||!/^s2\.[A-Za-z0-9_-]{4,80}\.\d{13}\.[a-f0-9]{48}\.[a-f0-9]{64}$/.test(code))return null;
  const p=code.split('.'),login=Buffer.from(p[1],'base64url').toString('utf8'),a=accountsFromEnv(env)?.find(x=>x.login===login);
  if(!a||a.role!==role||Number(p[2])<=now||Number(p[2])>now+SESSION_AGE||!safeEqual(p[4],accountSign(a,p.slice(0,4).join('.'),env)))return null;
- return {login:a.login,name:a.name,role:a.role};
+ return {login:a.login,name:a.name,role:a.role,companyId:companyId(a),companyName:a.companyName||(companyId(a)==='default'?'Empresa principal':companyId(a))};
 }
 // A server-owned stable opaque identifier redirects new collaborator followups
 // to the account instead of trusting a browser-supplied token.
 export function individualFollowToken(identity,env=process.env){
- return createHmac('sha256',sessionKey(env)).update('sst-follow-account:'+identity.login).digest('hex');
+ return createHmac('sha256',sessionKey(env)).update('sst-follow-account:'+(companyId(identity)==='default'?'':companyId(identity)+':')+identity.login).digest('hex');
 }

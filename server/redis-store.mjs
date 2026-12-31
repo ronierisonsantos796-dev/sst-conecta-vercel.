@@ -1,6 +1,7 @@
 // Minimal Upstash REST adapter. Only the backend sees the credentials.
 // Redis holds a hash with data and a unique revision. Lua performs atomic
 // compare-and-set so parallel requests can't silently overwrite one another.
+import {redisNamespace} from './tenant.mjs';
 import { randomUUID } from 'node:crypto';
 const CAS = `
 local current = redis.call('HGET', KEYS[1], 'rev')
@@ -46,6 +47,9 @@ return count
 `;
 const storageError = message => Object.assign(new Error(message),{status:503});
 export function makeRedisStore(env=process.env,fetcher=globalThis.fetch) {
+ const prefix=redisNamespace();
+ // Installation-wide AI quotas remain global; no business records share them.
+ const physicalKey=key=>/^(?:assistente-publico-|doc-ai-limit:)\d{4}-\d{2}-\d{2}$/.test(key)?'sst-conecta:v1:'+key:prefix+key;
  const endpoint=env.UPSTASH_REDIS_REST_URL||env.KV_REST_API_URL;
  const token=env.UPSTASH_REDIS_REST_TOKEN||env.KV_REST_API_TOKEN;
  let base;
@@ -80,17 +84,17 @@ return 1`;
    return result===1;
   },
   async updatePresence({now,ttl,minHeartbeat,limit,device,id,leaving}) {
-   const result=await command(['EVAL',PRESENCE_ATOMIC,1,'sst-conecta:v1:social-presence-v2',String(now),String(ttl),String(minHeartbeat),String(limit),device,id,leaving?'leave':'join']);
+   const result=await command(['EVAL',PRESENCE_ATOMIC,1,prefix+'social-presence-v2',String(now),String(ttl),String(minHeartbeat),String(limit),device,id,leaving?'leave':'join']);
    if(!Number.isInteger(result)||result< -1||result>limit)throw storageError('Resposta de presença inválida.');
    return result;
   },
   async getRevision(key) {
-   const result=await command(['HGET','sst-conecta:v1:'+key,'rev']);
+   const result=await command(['HGET',physicalKey(key),'rev']);
    if(result!==null&&typeof result!=='string')throw storageError('Resposta inválida do banco compartilhado.');
    return result;
   },
   async getWithMetadata(key) {
-   const result=await command(['HMGET','sst-conecta:v1:'+key,'rev','data']);
+   const result=await command(['HMGET',physicalKey(key),'rev','data']);
    if(!Array.isArray(result)||result.length!==2)throw storageError('Resposta inválida do banco compartilhado.');
    const [rev,raw]=result;
    if(rev===null&&raw===null)return null;
@@ -101,13 +105,13 @@ return 1`;
   },
   async removeJSON(key,etag) {
    if(typeof etag!=='string')throw Error('Exclusão sem controle de concorrência.');
-   const result=await command(['EVAL',"if redis.call('HGET',KEYS[1],'rev') == ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,'sst-conecta:v1:'+key,etag]);
+   const result=await command(['EVAL',"if redis.call('HGET',KEYS[1],'rev') == ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,physicalKey(key),etag]);
    return result===1;
   },
   async setJSON(key,data,options) {
    if(!options?.onlyIfNew&&typeof options?.onlyIfMatch!=='string')throw Error('Gravação sem controle de concorrência.');
    const newRev=randomUUID(),serialized=JSON.stringify(data);
-   const result=await command(['EVAL',CAS,1,'sst-conecta:v1:'+key,options.onlyIfNew?'new':'match',options.onlyIfMatch||'',newRev,serialized,String(options.ttlSeconds||0)]);
+   const result=await command(['EVAL',CAS,1,physicalKey(key),options.onlyIfNew?'new':'match',options.onlyIfMatch||'',newRev,serialized,String(options.ttlSeconds||0)]);
    if(result!==0&&result!==1)throw storageError('Resposta de gravação inválida.');
    return {modified:result===1,etag:result===1?newRev:undefined};
   }

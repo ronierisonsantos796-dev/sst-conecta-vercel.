@@ -4,11 +4,12 @@ const json=(status,obj)=>new Response(JSON.stringify(obj),{status,headers:{'Cont
 // Per-account and per-network limits shared across instances. No raw login,
 // password, IP or credential is persisted.
 async function reserve(store,key,cap,now){
- for(let i=0;i<5;i++){
+ for(let i=0;i<12;i++){
   const old=await store.getWithMetadata(key),v=old?.data,active=v&&v.until>now,count=active?Number(v.count):0;
   if(!Number.isInteger(count)||count<0||count>=cap)return false;
   const saved=await store.setJSON(key,{count:count+1,until:active?v.until:now+600000},{...(old?{onlyIfMatch:old.etag}:{onlyIfNew:true}),ttlSeconds:600});
   if(saved.modified)return true;
+  await new Promise(r=>setTimeout(r,10+Math.floor(Math.random()*40)));
  }return false;
 }
 export function authHandler(getStore,env=process.env,clock=()=>Date.now()){

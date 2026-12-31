@@ -4,15 +4,15 @@ import {checkRole,codesConfigured,safeEqual,issueSession,individualIdentity,indi
 import {FOLLOW_WRITES,registerFollowups,managerFollowups,ownFollowups,prepareFollowup,ownerHash} from './followups.mjs';
 import {PUSH_OPERATIONS,processPush,sendFollowPush} from './webpush.mjs';
 import {reportMetrics,filterReportData,normalizeReportFilter,CHANNEL_CATEGORIES,CHANNEL_STATUSES} from './metrics.mjs';
-export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential','documents','employees'];
+export const GROUPS=['risks','incidents','wellbeing','psych','surveys','epis','trainings','confidential','documents','employees','actions','company'];
 const ALL=[...GROUPS,'history'],general=r=>r==='CEO'||r==='Profissional de SST';
 export const empty=()=>Object.fromEntries(ALL.map(g=>[g,[]]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 export function visible(data,role){
- if(role==='CEO')return {...empty(),confidential:data.confidential,metrics:reportMetrics(data,new Date(),'strategic')};
+ if(role==='CEO')return {...empty(),confidential:data.confidential,company:Array.isArray(data.company)?data.company:[],metrics:reportMetrics(data,new Date(),'strategic')};
  if(role==='Profissional de SST')return {...Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]])),epis:[],audit:Array.isArray(data._audit)?data._audit:[],history:(data.history||[]).filter(h=>h.group!=='epis'),followups:managerFollowups(data,role)};
  const allowed=role==='RH'?['wellbeing','psych','surveys','confidential']:[];
- return {...Object.fromEntries(ALL.map(g=>[g,allowed.includes(g)?data[g]:[]])),...(role==='RH'?{followups:managerFollowups(data,role)}:{})};
+ return {...Object.fromEntries(ALL.map(g=>[g,g==='company'?(Array.isArray(data.company)?data.company:[]):allowed.includes(g)?data[g]:[]])),...(role==='RH'?{followups:managerFollowups(data,role)}:{})};
 }
 function canWrite(role,g){if(g==='epis')return false;return role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g)||role==='Colaborador'&&['risks','incidents','wellbeing','psych','surveys','confidential'].includes(g)}
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
@@ -134,8 +134,14 @@ export async function documentForAnalysis(store,documentId,proofId){
  if(bytes.length!==doc.proofBytes||proofType(bytes)!==doc.proofMime)throw fail('Arquivo inválido.',404);
  return {mime:doc.proofMime,filename:doc.proofName,base64:bytes.toString('base64')};
 }
-const shape={employees:['name','registration','jobTitle','sector','status','hired','whatsapp','email'],documents:['type','title','reference','sector','issued','validUntil','owner','note','scope','employeeId','receivedOn','proofId','proofName','proofMime','proofBytes'],risks:['description','sector','category','priority','immediate','photo','status'],incidents:['type','description','sector','occurred','severity','immediate','photo',...INV_FIELDS],wellbeing:['sector','mood','note'],psych:['topic','level'],surveys:['answers'],epis:['type','item','ca','quantity','sector','destination','replaceDate','note'],trainings:['type','title','sector','planned','participants','status','hours','validUntil','note'],confidential:['category','description','status'],history:['recordId','group','text','role']};
-function validate(g,v){if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id.length>100||typeof v.date!=='string'||v.date.length>50)throw fail('Registro inválido.');for(const [k,x] of Object.entries(v)){if(!['id','date',...shape[g]].includes(k))throw fail('Campo de registro inválido.');if(k==='answers'){if(!Array.isArray(x)||x.length!==6||x.some(a=>!Number.isInteger(a)||a<1||a>4))throw fail('Questionário inválido.');continue}if(typeof x!=='string'&&typeof x!=='number')throw fail('Valor inválido.');if(k==='photo'){if(typeof x!=='string'||x.length>850000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))throw fail('Fotografia inválida ou muito grande.')}else if(String(x).length>1000)throw fail('Campo muito longo.')}
+const shape={actions:['what','why','where','when','who','how','cost','sector','priority','status','sourceGroup','sourceId','completedOn','verification'],company:['name','logo'],employees:['name','registration','jobTitle','sector','status','hired','whatsapp','email'],documents:['type','title','reference','sector','issued','validUntil','owner','note','scope','employeeId','receivedOn','proofId','proofName','proofMime','proofBytes'],risks:['description','sector','category','priority','immediate','photo','status'],incidents:['type','description','sector','occurred','severity','immediate','photo',...INV_FIELDS],wellbeing:['sector','mood','note'],psych:['topic','level'],surveys:['answers'],epis:['type','item','ca','quantity','sector','destination','replaceDate','note'],trainings:['type','title','sector','planned','participants','status','hours','validUntil','note'],confidential:['category','description','status'],history:['recordId','group','text','role']};
+function validate(g,v){if(!v||typeof v!=='object'||Array.isArray(v)||typeof v.id!=='string'||!v.id||v.id.length>100||typeof v.date!=='string'||v.date.length>50)throw fail('Registro inválido.');for(const [k,x] of Object.entries(v)){if(!['id','date',...shape[g]].includes(k))throw fail('Campo de registro inválido.');if(k==='answers'){if(!Array.isArray(x)||x.length!==6||x.some(a=>!Number.isInteger(a)||a<1||a>4))throw fail('Questionário inválido.');continue}if(typeof x!=='string'&&typeof x!=='number')throw fail('Valor inválido.');if(k==='logo'&&g==='company'){if(typeof x!=='string'||x.length>180000||x!==''&&!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))throw fail('Logotipo inválido.')}else if(k==='photo'){if(typeof x!=='string'||x.length>850000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))throw fail('Fotografia inválida ou muito grande.')}else if(String(x).length>1000)throw fail('Campo muito longo.')}
+ if(g==='company'&&(v.id!=='company-profile'||typeof v.name!=='string'||!v.name.trim()||v.name.length>80||typeof v.logo!=='string'||v.logo&&(!Buffer.from(v.logo.split(',')[1]||'','base64').subarray(0,3).equals(Buffer.from([255,216,255])))))throw fail('Identidade empresarial inválida.');
+ if(g==='actions'){
+  if(!required(v,['what','why','where','who','how'])||!validDate(v.when)||!['Baixa','Média','Alta'].includes(v.priority)||!['Aberto','Em andamento','Concluído'].includes(v.status)||!['Produção','Manutenção','Expedição','Administrativo','Logística','Outro','Geral / empresa'].includes(v.sector)||typeof v.cost!=='string'||!v.cost.trim()||!['','risks','incidents'].includes(v.sourceGroup)||typeof v.sourceId!=='string'||(!!v.sourceGroup!==!!v.sourceId)||v.sourceId.length>100)throw fail('Plano de ação inválido: preencha os sete campos 5W2H.');
+  if(v.status==='Concluído'&&(!validDate(v.completedOn)||v.completedOn>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'})||!required(v,['verification'])))throw fail('Informe a data de conclusão e a evidência de acompanhamento.');
+  if(v.status!=='Concluído'&&(v.completedOn||v.verification))throw fail('Conclusão incompatível com a situação.');
+ }
  if(g==='employees'&&((v.whatsapp&&(!/^[+0-9() .-]+$/.test(v.whatsapp)||!/^\d{10,15}$/.test(v.whatsapp.replace(/\D/g,''))))||(v.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email))))throw fail('Contato inválido.');
  if(g==='employees'&&(!required(v,['name','jobTitle'])||v.name.length>100||v.jobTitle.length>100||!['Produção','Manutenção','Expedição','Administrativo','Logística','Outro'].includes(v.sector)||!['Ativo','Inativo'].includes(v.status)||(v.hired&&!validDate(v.hired))))throw fail('Cadastro de colaborador inválido.');
  if(g==='documents'&&(!required(v,['title','reference','owner'])||!DOC_TYPES.includes(v.type)||!['Produção','Manutenção','Expedição','Administrativo','Logística','Outro','Geral / empresa'].includes(v.sector)||!validDate(v.issued)||!validDate(v.validUntil)||v.validUntil<v.issued))throw fail('Documento inválido: confira a categoria, referência, responsável e datas.');
@@ -173,11 +179,13 @@ function validateState(data){
    if(d.scope==='Colaborador'&&!ids.has(d.employeeId))throw fail('Colaborador vinculado a documentos: mantenha o cadastro ou marque como inativo.',409);
    if(d.scope==='Empresa'&&d.employeeId)throw fail('Vínculo de documento inválido.');
  }
+ if((data.company||[]).length>1)throw fail('Só uma identidade por empresa.');
+ for(const a of data.actions||[])if(a.sourceGroup&&!data[a.sourceGroup]?.some(x=>x.id===a.sourceId))throw fail('Registro vinculado a plano de ação. Mantenha o registro de origem ou desvincule a ação.',409);
  if(ALL.some(g=>data[g].length>2500))throw fail('Limite de registros do protótipo atingido.',413);
  if(Buffer.byteLength(JSON.stringify(data))>3_000_000)throw fail('Limite de armazenamento da demonstração atingido. Evite fotos grandes.',413);
 
 }
-function canDelete(role,g){return g!=='epis'&&GROUPS.includes(g)&&(role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g))}
+function canDelete(role,g){return g!=='company'&&g!=='epis'&&GROUPS.includes(g)&&(role==='Profissional de SST'||role==='RH'&&['wellbeing','psych','surveys','confidential'].includes(g))}
 const activeRecordGrants=(data,now)=>(Array.isArray(data._recordUndo)?data._recordUndo:[]).filter(x=>x&&x.until>now);
 const fingerprint=v=>v===null?null:createHash('sha256').update(JSON.stringify(v)).digest('hex');
 function inverseChanges(old,next){
@@ -321,7 +329,7 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
    }
    if(b.operation==='proof-upload-chunk')return await stageProofChunk(store,b);
    if(['proof-read','proof-read-chunk'].includes(b.operation))return await readProof(store,key,b);
-   if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock);
+   if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock,env);
    if(PUSH_OPERATIONS.includes(b.operation))return json(200,await processPush(store,b,clock));
    if(b.operation==='follow-read'){if(b.role!=='Colaborador')return json(403,{error:'Área exclusiva do colaborador.'});if(!ownerHash(b.followToken))return json(400,{error:'Identificador de acompanhamento inválido.'});if(typeof store.getRevision==='function'&&b.knownFollowRevision){const rev=await store.getRevision(key)||'empty';if(rev===b.knownFollowRevision)return json(200,{revision:rev,unchanged:true});}const state=await store.getWithMetadata(key);return json(200,{items:ownFollowups(state?.data||empty(),b),revision:state?.etag||'empty'});}
    if(b.operation==='read'){

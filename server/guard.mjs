@@ -1,13 +1,20 @@
 // Deployed API boundary. Privileged demonstration PINs may only be exchanged
 // for a short-lived signed session, not used directly on operational routes.
 import {createHash} from 'node:crypto';
-import {checkRole,codesConfigured,individualMode,roleEnv,issueSession} from './access.mjs';
+import {checkRole,codesConfigured,individualMode,roleEnv,issueSession,individualIdentity} from './access.mjs';
+import {withCompany} from './tenant.mjs';
 const json=(status,error,retry)=>new Response(JSON.stringify({error}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...(retry?{'Retry-After':String(retry)}:{})}});
 export const PIN_FAILURE_LIMIT=8,PIN_WINDOW_SECONDS=600;
 export function protectHandler(handler,route,getStore,env=process.env,clock=Date.now){
  return async(req,ctx={})=>{
   ctx={...ctx,ip:ctx?.ip||req.headers.get('x-vercel-forwarded-for')?.split(',')[0]||'unknown'};
-  if(req.method!=='POST'||individualMode(env))return handler(req,ctx);
+  if(req.method!=='POST')return handler(req,ctx);
+  if(individualMode(env)){
+   let b;try{const raw=await req.clone().text();if(Buffer.byteLength(raw)>3_200_000)return json(413,'Dados muito grandes.');b=JSON.parse(raw)}catch{return json(400,'Formato inválido.')}
+   const identity=individualIdentity(b?.role,b?.code,env,clock());
+   if(!identity)return json(401,'Sessão individual inválida ou expirada. Entre novamente.');
+   return withCompany(identity.companyId,()=>handler(req,ctx));
+  }
   // Do not bypass the downstream authorization: this layer only restricts raw PINs.
   let b;try{
    if(Number(req.headers.get('content-length')||0)>3_200_000)return json(413,'Dados muito grandes.');

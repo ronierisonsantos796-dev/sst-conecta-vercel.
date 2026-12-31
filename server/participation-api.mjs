@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto';
-import {checkRole,codesConfigured} from './access.mjs';
+import {checkRole,codesConfigured,individualIdentity,individualFollowToken} from './access.mjs';
 import {emptyParticipation,participationView,mutateParticipation} from './participation.mjs';
 export const PARTICIPATION_API_VERSION=2;
 export const PART_OPERATIONS=['part-read','part-score','part-clock','part-undo'];
 const json=(status,obj)=>new Response(JSON.stringify({apiVersion:PARTICIPATION_API_VERSION,...obj}),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
-export async function processParticipation(store,b,clock=()=>Date.now()){
+export async function processParticipation(store,b,clock=()=>Date.now(),env=process.env){
+ const identity=individualIdentity(b.role,b.code,env,clock());if(identity)b={...b,actorToken:individualFollowToken(identity,env)};
  if(b.operation==='part-clock'||b.operation==='part-undo'&&b.group==='marks')return json(410,{error:'Recurso desativado.'});
  if(b.role==='CEO')return json(403,{error:'Perfil somente de consulta.'});
  if(!PART_OPERATIONS.includes(b.operation))return json(400,{error:'Operação de ranking inválida.'});
@@ -32,7 +33,7 @@ export function participationHandler(getStore,env=process.env,clock=()=>Date.now
   try{
    // Mesmo armazenamento Redis usado pelo servidor de registros; chaves independentes.
    const store=getStore({name:'sst-conecta-v6',consistency:'strong'});
-   return await processParticipation(store,b,clock);
+   return await processParticipation(store,b,clock,env);
   }catch(e){return json(e.status||503,{error:e.status?e.message:'Armazenamento do ranking temporariamente indisponível.'})}
  };
 }
