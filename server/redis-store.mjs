@@ -66,6 +66,19 @@ export function makeRedisStore(env=process.env,fetcher=globalThis.fetch) {
   }catch{throw storageError('Banco compartilhado temporariamente indisponível. Confira a conexão Redis e a cota gratuita.');}
  };
  return {
+  async guardPinAttempt(bucket,valid,limit,windowSeconds) {
+   if(!/^[a-f0-9]{64}$/.test(bucket))throw Error('Identificador inválido.');
+   const script=`local n=tonumber(redis.call('GET',KEYS[1]) or '0')
+if n >= tonumber(ARGV[2]) then return 0 end
+if ARGV[1] == 'fail' then
+  n=redis.call('INCR',KEYS[1])
+  if n == 1 then redis.call('EXPIRE',KEYS[1],tonumber(ARGV[3])) end
+end
+return 1`;
+   const result=await command(['EVAL',script,1,'sst-conecta:v1:pin-attempt:'+bucket,valid?'valid':'fail',String(limit),String(windowSeconds)]);
+   if(result!==0&&result!==1)throw storageError('Verificação de acesso indisponível.');
+   return result===1;
+  },
   async updatePresence({now,ttl,minHeartbeat,limit,device,id,leaving}) {
    const result=await command(['EVAL',PRESENCE_ATOMIC,1,'sst-conecta:v1:social-presence-v2',String(now),String(ttl),String(minHeartbeat),String(limit),device,id,leaving?'leave':'join']);
    if(!Number.isInteger(result)||result< -1||result>limit)throw storageError('Resposta de presença inválida.');

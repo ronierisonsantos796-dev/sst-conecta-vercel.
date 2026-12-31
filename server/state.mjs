@@ -283,6 +283,19 @@ function prepareConfidentialUndo(original,b,now){
  next._recordUndo=activeRecordGrants(original,now).map(x=>x.delta?.some(d=>d.g==='confidential'&&d.id===b.id)?{...x,invalidated:true,delta:[]}:x);
  return {next};
 }
+const WRITE_OPERATIONS=['record-change','record-delete','confidential-submit'];
+const WRITE_RECEIPT_MS=10*60*1000;
+const writeId=b=>b.operation==='confidential-submit'?b.record?.id:b.id;
+function writeReceipts(state,now){return (Array.isArray(state._writeReceipts)?state._writeReceipts:[]).filter(x=>x&&x.at+WRITE_RECEIPT_MS>now).slice(-200);}
+function writeReceiptFor(state,b,now){
+ const id=b.operation==='record-confirm'?b.id:writeId(b);
+ if(typeof id!=='string'||id.length>100||!validToken(b.undoToken))throw fail('Comprovante inválido.');
+ const found=writeReceipts(state,now).find(x=>x.id===id&&x.operation===(b.operation==='record-confirm'?b.originalOperation:b.operation));
+ if(!found)return null;
+ if(!sameGrant(found,b.role,undoHash(b.undoToken)))throw fail('Comprovante indisponível.',403);
+ if(found.withdrawn)throw fail('O registro foi desfeito.',409);
+ return found;
+}
 export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
  return async function handler(req){
   if(req.method!=='POST')return json(405,{error:'Método não permitido.'});
@@ -301,6 +314,11 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
     return json(200,{metrics:reportMetrics(filterReportData(snapshot?.data||empty(),filters),new Date(clock()),b.role==='CEO'?'strategic':'technical')});
    }
 
+   if(b.operation==='record-confirm'){
+    if(b.role==='CEO'||!WRITE_OPERATIONS.includes(b.originalOperation))throw fail('Operação não permitida.',403);
+    const snapshot=await store.getWithMetadata(key),state=snapshot?.data||empty(),now=clock(),found=writeReceiptFor(state,b,now);
+    return json(200,found?{confirmed:true,data:visible(state,b.role),revision:snapshot?.etag||'empty',receipt:receipt(found,now)}:{confirmed:false});
+   }
    if(b.operation==='proof-upload-chunk')return await stageProofChunk(store,b);
    if(['proof-read','proof-read-chunk'].includes(b.operation))return await readProof(store,key,b);
    if(PART_OPERATIONS.includes(b.operation))return await processParticipation(store,b,clock);
@@ -322,6 +340,10 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'}),original=normalizeState(state?.data||empty()),now=clock();
     if(Array.isArray(original._recordUndo))original._recordUndo=activeRecordGrants(original,now);
     let result;
+    if(WRITE_OPERATIONS.includes(b.operation)){
+     const found=writeReceiptFor(original,b,now);
+     if(found)return json(200,{data:visible(original,b.role),revision:state?.etag||'empty',receipt:receipt(found,now),confirmed:true});
+    }
     if(b.operation==='confidential-submit')result=prepareConfidentialSubmit(original,b,now);
     else if(b.operation==='confidential-undo')result=prepareConfidentialUndo(original,b,now);
     else if(FOLLOW_WRITES.includes(b.operation))result=prepareFollowup(original,b,now);
@@ -334,15 +356,19 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
       if(trail.length)result.next._audit=[...(Array.isArray(original._audit)?original._audit:[]),...trail].slice(-1000);
      }
      registerFollowups(original,result.next,b,now);
+     let confirmations=writeReceipts(original,now);
+     if(WRITE_OPERATIONS.includes(b.operation)&&result.receipt)confirmations=[...confirmations,{id:writeId(b),operation:b.operation,role:b.role,hash:undoHash(b.undoToken),at:now,until:result.receipt.expiresAt}].slice(-200);
+     if(['record-undo','confidential-undo'].includes(b.operation)&&validToken(b.undoToken))confirmations=confirmations.map(x=>x.id===b.id&&sameGrant(x,b.role,undoHash(b.undoToken))?{...x,withdrawn:true}:x);
+     if(confirmations.length||Array.isArray(original._writeReceipts))result.next._writeReceipts=confirmations;
      if(Array.isArray(result.next._confidentialUndo))result.next._confidentialUndo=activeGrants(result.next,now);
      if(Array.isArray(result.next._recordUndo))result.next._recordUndo=activeRecordGrants(result.next,now);
      validateState(result.next);
     }
-    const response=(push)=>json(200,{data:visible(result.next,b.role),...(result.receipt?{receipt:result.receipt}:{}),...(push?{push}:{})});
+    const response=(push,revision=state?.etag||'empty')=>json(200,{data:visible(result.next,b.role),revision,...(result.receipt?{receipt:result.receipt}:{}),...(push?{push}:{})});
     if(result.unchanged)return response();
     if(['record-change','commit'].includes(b.operation))await storeNewProof(store,original,result.next,b);
     const saved=await store.setJSON(key,result.next,state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-    if(saved.modified){let push;if(FOLLOW_WRITES.includes(b.operation)){try{push=await sendFollowPush(store,result.pushOwner,clock)}catch{push={attempted:0,accepted:0,unavailable:true}}}return response(push);}
+    if(saved.modified){let push;if(FOLLOW_WRITES.includes(b.operation)){try{push=await sendFollowPush(store,result.pushOwner,clock)}catch{push={attempted:0,accepted:0,unavailable:true}}}return response(push,saved.etag);}
    }
    return json(409,{error:'Vários registros sendo enviados. Tente novamente.'});
   }catch(err){return json(err.status||503,{error:err.status?err.message:'Armazenamento compartilhado temporariamente indisponível.'})}
