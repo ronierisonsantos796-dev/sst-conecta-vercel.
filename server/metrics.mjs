@@ -17,7 +17,7 @@ export function reportMetrics(d,now=new Date(),scope='technical'){
  for(let i=5;i>=0;i--){const x=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-i,1)),k=x.toISOString().slice(0,7);months.push([k,0,0,0])}
  for(const [g] of groups)for(const x of a(g)){const raw=String(x.date||''),m=raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/),key=m?m[3]+'-'+m[2]:raw.slice(0,7);const row=months.find(y=>y[0]===key);if(row){row[1]++;if(g==='risks')row[2]++;if(g==='incidents')row[3]++}}
  const surveyed=a('surveys').length;
- return {scope:strategic?'strategic':'technical',actionPerformance:actionPerformance(d,now),preventive:preventiveMetrics(d,now),totals,total:totals.reduce((s,x)=>s+x[1],0),openRisks:a('risks').filter(x=>x.status!=='Concluído').length,openHighRisks:a('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length,
+ return {scope:strategic?'strategic':'technical',preventive:preventiveMetrics(d,now),totals,total:totals.reduce((s,x)=>s+x[1],0),openRisks:a('risks').filter(x=>x.status!=='Concluído').length,openHighRisks:a('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length,
  riskStatus:count('risks','status',['Aberto','Em andamento','Concluído']),riskPriority:count('risks','priority',['Alta','Média','Baixa']),riskCategory:count('risks','category',['Acidente','Físico','Químico','Biológico','Ergonômico','Psicossocial','Outro']),
  riskSector:count('risks','sector',['Produção','Manutenção','Expedição','Administrativo','Logística','Outro']),
  incidents:count('incidents','type',['Acidente','Incidente','Quase acidente']),
@@ -41,7 +41,7 @@ export function assistantMetrics(d,role,now=new Date()){
   const row=months.find(y=>y[0]===key);if(row)row[1]++;
  }
  const result={scope:rh?'RH · participação em bem-estar e psicossocial':'SST · riscos e ocorrências',totals,total:totals.reduce((sum,x)=>sum+x[1],0),months};
- if(!rh){result.openRisks=records('risks').filter(x=>x.status!=='Concluído').length;result.highOpenRisks=records('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length;const a=actionPerformance(d,now),p=preventiveMetrics(d,now);result.prevention={actionsOverdue:a.overdue,actionsHighOpen:a.highOpen,ncOverdue:p.ncOverdue,ncHighOpen:p.ncCritical,inspectionsDone:p.inspectionsDone,conformityRate:p.conformityRate}}
+ if(!rh){result.openRisks=records('risks').filter(x=>x.status!=='Concluído').length;result.highOpenRisks=records('risks').filter(x=>x.status!=='Concluído'&&x.priority==='Alta').length;const p=preventiveMetrics(d,now);result.prevention={ncOverdue:p.ncOverdue,ncHighOpen:p.ncCritical,inspectionsDone:p.inspectionsDone,conformityRate:p.conformityRate}}
  return result;
 }
 export function assistantTrendSummary(m){
@@ -51,7 +51,7 @@ export function assistantTrendSummary(m){
  const compare=m.months.slice(-3,-1),[first,last]=compare;
  let conclusion='Não há base suficiente nos dois últimos meses completos para inferir uma tendência.';
  if(first[1]>=5&&last[1]>=5)conclusion='Nos dois últimos meses completos, o volume de registros '+(last[1]>first[1]?'aumentou':last[1]<first[1]?'diminuiu':'se manteve')+' ('+first[1]+' → '+last[1]+'). Isso descreve registros, não a incidência real nem a eficácia de medidas.';
- return 'Resumo automático de indicadores — '+m.scope+'\n\nTotal acumulado: '+m.total+'\n'+m.totals.map(([l,n])=>l+': '+n).join('\n')+'\n\nÚltimos seis meses (mês atual possivelmente incompleto):\n'+months.join(' · ')+'\n\n'+conclusion+(typeof m.openRisks==='number'?'\n\nRiscos em aberto: '+m.openRisks+'; prioridade alta em aberto: '+m.highOpenRisks+'. Revise as pendências com a equipe responsável.':'\n\nAcompanhe a participação e avalie os fatores organizacionais em conjunto com RH e SST.')+(m.prevention?'\n\nPrevenção: '+m.prevention.actionsOverdue+' ações atrasadas, '+m.prevention.ncOverdue+' não conformidades atrasadas, '+m.prevention.ncHighOpen+' não conformidades de prioridade alta e '+m.prevention.inspectionsDone+' inspeções realizadas. Priorize a revisão dos riscos e prazos pendentes.':'')+'\n\nSem nomes, textos de relatos ou dados médicos. Dados; não comprovam conformidade nem ausência de risco.';
+ return 'Resumo automático de indicadores — '+m.scope+'\n\nTotal acumulado: '+m.total+'\n'+m.totals.map(([l,n])=>l+': '+n).join('\n')+'\n\nÚltimos seis meses (mês atual possivelmente incompleto):\n'+months.join(' · ')+'\n\n'+conclusion+(typeof m.openRisks==='number'?'\n\nRiscos em aberto: '+m.openRisks+'; prioridade alta em aberto: '+m.highOpenRisks+'. Revise as pendências com a equipe responsável.':'\n\nAcompanhe a participação e avalie os fatores organizacionais em conjunto com RH e SST.')+(m.prevention?'\n\nPrevenção: '+m.prevention.ncOverdue+' não conformidades atrasadas, '+m.prevention.ncHighOpen+' não conformidades de prioridade alta e '+m.prevention.inspectionsDone+' inspeções realizadas. Priorize a revisão dos riscos e prazos pendentes.':'')+'\n\nSem nomes, textos de relatos ou dados médicos. Dados; não comprovam conformidade nem ausência de risco.';
 }
 
 // Filters are applied to the data before aggregation. A category without a
