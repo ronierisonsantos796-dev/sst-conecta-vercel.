@@ -26,7 +26,7 @@ export function participationView(state,actor,role,now=Date.now()){
  const best=new Map();
  for(const x of scores){const prev=best.get(x.actor);if(!prev||x.score>prev.score||x.score===prev.score&&x.at<prev.at)best.set(x.actor,x)}
  const sorted=[...best.values()].sort((a,b)=>b.score-a.score||a.at-b.at||a.id.localeCompare(b.id));
- const scrub=x=>({id:x.id,alias:x.alias,code:x.actor.slice(0,6),at:x.at,score:x.score});
+ const scrub=x=>({id:x.id,alias:x.alias,code:x.actor.slice(0,6),at:x.at,score:x.score,...(Number.isSafeInteger(x.durationMs)?{durationMs:x.durationMs}:{})});
  return {
   ranking:sorted.slice(0,30).map((x,i)=>({...scrub(x),rank:i+1,mine:x.actor===actor})),
   personalRank:sorted.findIndex(x=>x.actor===actor)+1,
@@ -51,6 +51,6 @@ export function mutateParticipation(original,actor,role,b,now=Date.now()){
  if(found){if(found.actor!==actor||found.withdrawn)throw partFail('Identificador indisponível.',409);return next}
  if(rows.length>=5000)throw partFail('Limite de registros da demonstração atingido.',413);
  const alias=partAlias(b.alias),record={id:b.id,actor,alias,at:now};
- record.score=partScore(b.answers);
+ record.score=partScore(b.answers);if(b.durationMs!==undefined){if(!Number.isSafeInteger(b.durationMs)||b.durationMs<1||b.durationMs>86400000)throw partFail('Tempo de missão inválido.');record.durationMs=b.durationMs;}
  rows.push(record);return next;
 }

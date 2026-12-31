@@ -10,8 +10,8 @@ function actor(b){
  if(typeof b.actorToken!=='string'||!(/^[a-f0-9]{64}$/).test(b.actorToken))throw fail('Sessão inválida.');
  return createHash('sha256').update('voice:'+b.role+':'+b.actorToken).digest('hex');
 }
-function description(d,type){
- if(!d||d.type!==type||typeof d.sdp!=='string'||d.sdp.length>12000||!d.sdp.startsWith('v=0')||!/(^|\n)m=audio /m.test(d.sdp)||/(^|\n)m=(?!audio )/m.test(d.sdp))throw fail('Sinal de áudio inválido.');
+export function description(d,type){
+ if(!d||d.type!==type||typeof d.sdp!=='string'||d.sdp.length>24000||!d.sdp.startsWith('v=0')||!/(^|\n)m=audio /m.test(d.sdp)||/(^|\n)m=(?!(?:audio|video) )/m.test(d.sdp))throw fail('Sinal de mídia inválido.');
  return {type,sdp:d.sdp};
 }
 function finish(c,status,now){c.status=status;c.finished=now;delete c.offer;delete c.answer}
@@ -28,7 +28,7 @@ function view(rows,b,hash,now){
  return {now,incoming:isSST(b)?rows.filter(c=>c.status==='ringing').map(c=>({id:c.id,name:c.name,created:c.created})):[],
  call:c?{id:c.id,name:c.name,status:c.status,created:c.created,...(isSST(b)&&c.offer?{offer:c.offer}:{}),...(!isSST(b)&&c.answer?{answer:c.answer}:{})}:null};
 }
-function iceConfig(hash,now,env){
+export function iceConfig(hash,now,env){
  const iceServers=[{urls:'stun:stun.l.google.com:19302'}];
  const url=env.SST_TURN_URL,secret=env.SST_TURN_SECRET;
  if(typeof url==='string'&&/^turns?:[\w.\-]+(?::\d{1,5})?(?:\?transport=(udp|tcp))?$/.test(url)&&typeof secret==='string'&&secret.length>=16){

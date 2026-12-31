@@ -86,6 +86,11 @@ export function makeRedisStore(env=process.env,fetcher=globalThis.fetch) {
    if(!data||typeof data!=='object'||Array.isArray(data))throw storageError('Registro do banco inconsistente.');
    return {data,etag:rev};
   },
+  async removeJSON(key,etag) {
+   if(typeof etag!=='string')throw Error('Exclusão sem controle de concorrência.');
+   const result=await command(['EVAL',"if redis.call('HGET',KEYS[1],'rev') == ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,'sst-conecta:v1:'+key,etag]);
+   return result===1;
+  },
   async setJSON(key,data,options) {
    if(!options?.onlyIfNew&&typeof options?.onlyIfMatch!=='string')throw Error('Gravação sem controle de concorrência.');
    const newRev=randomUUID(),serialized=JSON.stringify(data);
