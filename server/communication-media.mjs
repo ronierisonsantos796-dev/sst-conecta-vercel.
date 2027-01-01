@@ -28,9 +28,38 @@ export function validateAttachment(a){
  if(!a||typeof a.name!=='string'||typeof a.base64!=='string'||a.base64.length>2796204||! /^[A-Za-z0-9+/]+={0,2}$/.test(a.base64))throw fail('Anexo inválido ou maior que 2 MB.',413);
  const name=a.name.replace(/[\x00-\x1f\x7f/\\]/g,'_').trim().slice(0,120);
  const bytes=Buffer.from(a.base64,'base64');if(!name||!bytes.length||bytes.length>2097152)throw fail('Anexo inválido ou maior que 2 MB.',413);
- const audio=/^audio\/(webm|ogg|mp4|mpeg|wav|x-wav|aac)(;.*)?$/i.test(a.mime||'');
+ const aliases={'audio/x-wav':'audio/wav','audio/mp3':'audio/mpeg','audio/x-m4a':'audio/mp4','audio/m4a':'audio/mp4','audio/x-aac':'audio/aac'};
+ const rawMime=String(a.mime||'').split(';')[0].toLowerCase(),mimeCandidate=aliases[rawMime]||rawMime;
+ const audio=/^audio\/(webm|ogg|mp4|mpeg|wav|aac|flac|3gpp|opus)$/i.test(mimeCandidate);
  if(!audio&&!/\.(pdf|png|jpe?g|webp|gif|txt|csv|docx?|xlsx?|pptx?|zip)$/i.test(name))throw fail('Formato de arquivo não permitido.');
- const mime=audio?a.mime.split(';')[0].toLowerCase():'application/octet-stream';
+ const mime=audio?mimeCandidate:'application/octet-stream';
  return {name,mime,bytes:bytes.length,digest:hash(bytes),base64:bytes.toString('base64'),audio};
 }
 export const attachmentKey=(actor,id,digest)=>'dm-file:'+actor+':'+id+':'+digest;
+
+// Anexos maiores são persistidos em blocos pequenos. O manifesto somente é
+// gravado depois dos blocos; o formato inline anterior continua legível.
+const ATTACHMENT_CHUNK=240000;
+export async function saveDmAttachment(store,key,file){
+ if(await store.getWithMetadata(key))return;
+ if(file.base64.length<=ATTACHMENT_CHUNK){const saved=await store.setJSON(key,file,{onlyIfNew:true});if(!saved.modified&&!await store.getWithMetadata(key))throw fail('Não foi possível guardar o anexo.',503);return}
+ const {base64,...metadata}=file,n=Math.ceil(base64.length/ATTACHMENT_CHUNK);
+ for(let i=0;i<n;i+=4){await Promise.all(Array.from({length:Math.min(4,n-i)},(_,j)=>i+j).map(async part=>{
+  const partKey=key+':part:'+part,value=base64.slice(part*ATTACHMENT_CHUNK,(part+1)*ATTACHMENT_CHUNK);
+  const saved=await store.setJSON(partKey,{base64:value},{onlyIfNew:true});if(!saved.modified){const old=await store.getWithMetadata(partKey);if(old?.data?.base64!==value)throw fail('Não foi possível guardar o anexo.',503)}
+ }))}
+ const saved=await store.setJSON(key,{...metadata,parts:n},{onlyIfNew:true});
+ if(!saved.modified&&!await store.getWithMetadata(key))throw fail('Não foi possível guardar o anexo.',503);
+}
+export async function loadDmAttachment(store,key){
+ const f=await store.getWithMetadata(key);if(!f)return null;if(typeof f.data.base64==='string')return f.data;
+ const {parts,...metadata}=f.data;if(!Number.isInteger(parts)||parts<1||parts>12)throw fail('Anexo indisponível.',404);
+ const chunks=[];for(let i=0;i<parts;i+=4){const group=await Promise.all(Array.from({length:Math.min(4,parts-i)},(_,j)=>store.getWithMetadata(key+':part:'+(i+j))));for(const v of group){if(typeof v?.data?.base64!=='string')throw fail('Anexo indisponível.',404);chunks.push(v.data.base64)}}
+ const base64=chunks.join(''),bytes=Buffer.from(base64,'base64');if(bytes.length!==metadata.bytes||hash(bytes)!==metadata.digest)throw fail('Anexo indisponível.',404);return {...metadata,base64};
+}
+export async function deleteDmAttachment(store,key){
+ if(typeof store.removeJSON!=='function')return;
+ const f=await store.getWithMetadata(key);if(!f)return;
+ if(!await store.removeJSON(key,f.etag))return;
+ const n=f.data.parts;if(Number.isInteger(n)&&n>0&&n<=12)for(let i=0;i<n;i+=4){await Promise.all(Array.from({length:Math.min(4,n-i)},(_,j)=>i+j).map(async part=>{const k=key+':part:'+part,v=await store.getWithMetadata(k);if(v)await store.removeJSON(k,v.etag)}))}
+}

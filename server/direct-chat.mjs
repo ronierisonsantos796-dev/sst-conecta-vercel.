@@ -1,4 +1,4 @@
-import {validAvatar,validateAttachment,attachmentKey} from './communication-media.mjs';
+import {validAvatar,validateAttachment,attachmentKey,saveDmAttachment,loadDmAttachment,deleteDmAttachment} from './communication-media.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 export const DM_OPERATIONS=['dm-sync','dm-send','dm-delete','dm-manage','dm-read','dm-unread','dm-attend','dm-rate','dm-attachment-get'];
 const KEY='direct-chat-v1',MAX_MESSAGES=1000,MAX_THREADS=100;
@@ -105,8 +105,8 @@ export async function processDirect(store,b,clock=Date.now){
  if(b.operation==='dm-attachment-get'){
   const s=await store.getWithMetadata(KEY),t=findThread(active(s?.data?.threads,now),b,hash),p=t&&personal(t,hash);
   const m=p&&!p.hidden&&p.messages.find(m=>m.id===b.id&&m.attachment);if(!m)throw fail('Anexo indisponível.',404);
-  const f=await store.getWithMetadata(attachmentKey(m.actor,m.id,m.attachment.digest));if(!f)throw fail('Anexo indisponível.',404);
-  return {attachment:f.data};
+  const f=await loadDmAttachment(store,attachmentKey(m.actor,m.id,m.attachment.digest));if(!f)throw fail('Anexo indisponível.',404);
+  return {attachment:f};
  }
  const managing=b.operation==='dm-manage',reading=b.operation==='dm-read',unreading=b.operation==='dm-unread',attending=b.operation==='dm-attend',rating=b.operation==='dm-rate';
  if(attending&&!isSST(b)||rating&&isSST(b))throw fail('Perfil sem permissão para esta ação.',403);
@@ -174,8 +174,7 @@ export async function processDirect(store,b,clock=Date.now){
    if(attachment){
     const {base64,...rest}=attachment;meta=rest;
     const key=attachmentKey(hash,b.id,rest.digest);
-    const previous=await store.getWithMetadata(key);
-    if(!previous){const saved=await store.setJSON(key,attachment,{onlyIfNew:true});if(!saved.modified&&!await store.getWithMetadata(key))throw fail('Não foi possível guardar o anexo.',503);}
+    await saveDmAttachment(store,key,attachment);
    }
    t.messages.push({id:b.id,actor:hash,name,role:b.role,text,avatar,at:now,seq:++t.sequence,...(meta?{attachment:meta}:{})});
    const v=preferences(t,hash);v.readThrough=t.sequence;delete v.unreadId;delete v.unreadAtSequence;
@@ -186,7 +185,7 @@ export async function processDirect(store,b,clock=Date.now){
   }
   if(Buffer.byteLength(JSON.stringify(threads))>2_000_000)throw fail('Limite de armazenamento das conversas atingido. Não foi possível salvar a nova mensagem.',413);
   const result=await store.setJSON(KEY,{threads},s?{onlyIfMatch:s.etag}:{onlyIfNew:true});
-  if(result.modified){if(removedAttachment&&typeof store.removeJSON==='function'){try{const file=await store.getWithMetadata(removedAttachment);if(file)await store.removeJSON(removedAttachment,file.etag)}catch{}}return view(threads,b,hash,result.etag);}
+  if(result.modified){if(removedAttachment&&typeof store.removeJSON==='function'){try{await deleteDmAttachment(store,removedAttachment)}catch{}}return view(threads,b,hash,result.etag);}
  }
  throw fail('Muitas mensagens simultâneas. Tente novamente.',409);
 }
