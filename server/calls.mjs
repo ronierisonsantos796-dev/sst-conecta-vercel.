@@ -1,3 +1,4 @@
+import {sendCommunicationPush} from './webpush.mjs';
 import {createHash,createHmac} from 'node:crypto';
 export const CALL_OPERATIONS=['call-config','call-sync','call-start','call-claim','call-answer','call-reject','call-end'];
 const KEY='voice-calls-v1',RING=65000,HEARTBEAT=45000,MAX_DURATION=20*60000;
@@ -82,7 +83,7 @@ export async function processCalls(store,b,clock=Date.now,env=process.env){
   }
   if(JSON.stringify(rows)===before)return view(rows,b,hash,now);
   const saved=await store.setJSON(KEY,{calls:rows},{...(state?{onlyIfMatch:state.etag}:{onlyIfNew:true}),ttlSeconds:150});
-  if(saved.modified)return view(rows,b,hash,now);
+  if(saved.modified){if(op==='call-start'&&!c)try{await sendCommunicationPush(store,{type:'call',targetRole:'Profissional de SST'},clock)}catch{}return view(rows,b,hash,now);}
  }
  throw fail('Muitas ligações simultâneas. Tente novamente.',409);
 }

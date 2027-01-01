@@ -1,3 +1,4 @@
+import {COMM_PUSH_OPERATIONS,processCommunicationPush,communicationActor,sendCommunicationPush} from './webpush.mjs';
 import {PROFILE_OPERATIONS,processProfile,validAvatar} from './communication-media.mjs';
 import {ROOM_OPERATIONS,processConference} from './conference.mjs';
 import { createHash } from 'node:crypto';
@@ -6,7 +7,7 @@ import {CALL_OPERATIONS,processCalls} from './calls.mjs';
 import { DM_OPERATIONS,processDirect,directInbox } from './direct-chat.mjs';
 
 export const SOCIAL_API_VERSION=1;
-export const CHAT_SYNC_REVISION='final-2026-12-31';
+export const CHAT_SYNC_REVISION='notificacoes-celular-2027-01-01';
 export const SOCIAL_ROOM='Geral';
 export const ONLINE_TTL=120000;
 export const HEARTBEAT_MIN=30000;
@@ -99,7 +100,7 @@ async function changeRoom(store,b,actor,now){
    messages.push(payload);messages=messages.slice(-CHAT_LIMIT);
   }
   const saved=await store.setJSON(CHAT_KEY,{messages},state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-  if(saved.modified)return messageView(messages,actor,now);
+  if(saved.modified){if(b.operation==='social-send')try{await sendCommunicationPush(store,{type:'message',targetRole:'Colaborador',excludeDirect:communicationActor(b)},()=>now)}catch{}return messageView(messages,actor,now);}
  }
  throw fail('Mensagens simultâneas. Tente novamente.',409);
 }
@@ -140,8 +141,8 @@ export function socialHandler(getStore,env=process.env,clock=Date.now){
   }catch{return json(400,{error:'Dados inválidos.'})}
   if(!['dm-send','profile-set',...ROOM_OPERATIONS,...CALL_OPERATIONS].includes(b.operation)&&Buffer.byteLength(JSON.stringify(b))>16000)return json(413,{error:'Dados muito grandes.'});
   if(!checkRole(b.role,b.code,env,clock()))return json(401,{error:'PIN de perfil incorreto.'});
-  if(individualMode(env)){const identity=individualIdentity(b.role,b.code,env,clock());if(!identity)return json(401,{error:'Sessão expirada.'});b={...b,name:identity.name,actorToken:individualFollowToken(identity,env),legacyActorTokens:[]};}
-  try{return json(200,await (PROFILE_OPERATIONS.includes(b.operation)?processProfile(getStore(),b):ROOM_OPERATIONS.includes(b.operation)?processConference(getStore(),b,clock,env):CALL_OPERATIONS.includes(b.operation)?processCalls(getStore(),b,clock,env):processSocial(getStore(),b,clock)))}
+  if(individualMode(env)){const identity=individualIdentity(b.role,b.code,env,clock());if(!identity)return json(401,{error:'Sessão expirada.'});b={...b,name:identity.name,actorToken:individualFollowToken(identity,env),followToken:individualFollowToken(identity,env),legacyActorTokens:[]};}
+  try{return json(200,await (COMM_PUSH_OPERATIONS.includes(b.operation)?processCommunicationPush(getStore(),b,clock):PROFILE_OPERATIONS.includes(b.operation)?processProfile(getStore(),b):ROOM_OPERATIONS.includes(b.operation)?processConference(getStore(),b,clock,env):CALL_OPERATIONS.includes(b.operation)?processCalls(getStore(),b,clock,env):processSocial(getStore(),b,clock)))}
   catch(e){return json(e.status||503,{error:e.status?e.message:'Comunicação temporariamente indisponível.'})}
  };
 }

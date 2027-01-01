@@ -39,7 +39,8 @@ export function backupDates(now=Date.now()){return Array.from({length:7},(_,i)=>
 export async function captureOperational(store,state,env,now=Date.now()){
  const d=day(now),key=slot(d);if(await store.getRevision(key))return true;
  const value={schema:'sst-conecta-operacional-v1',createdAt:new Date(now).toISOString(),records:Object.fromEntries(BACKUP_GROUPS.map(g=>[g,Array.isArray(state[g])?state[g]:[]]))};
- const compressed=gzipSync(Buffer.from(JSON.stringify(value)));if(compressed.length>1_800_000)return false;
+ const raw=Buffer.from(JSON.stringify(value));if(raw.length>3_200_000)return false;
+ const compressed=gzipSync(raw);if(compressed.length>1_800_000)return false;
  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',backupKey(env,d),iv);cipher.setAAD(Buffer.from(requestCompany()+'|'+d));
  const sealed=Buffer.concat([cipher.update(compressed),cipher.final()]);
  const saved=await store.setJSON(key,{date:d,createdAt:value.createdAt,iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),ciphertext:sealed.toString('base64')},{onlyIfNew:true,ttlSeconds:7*86400});return saved.modified||!!await store.getRevision(key);
@@ -48,5 +49,5 @@ export async function listOperational(store,now=Date.now()){const dates=backupDa
 export async function readOperational(store,env,d,now=Date.now()){
  if(!backupDates(now).includes(d))throw Object.assign(Error('Data de cópia inválida.'),{status:400});
  const stored=(await store.getWithMetadata(slot(d)))?.data;if(!stored||stored.date!==d)throw Object.assign(Error('Cópia indisponível.'),{status:404});
- try{const cipher=createDecipheriv('aes-256-gcm',backupKey(env,d),Buffer.from(stored.iv,'base64'));cipher.setAAD(Buffer.from(requestCompany()+'|'+d));cipher.setAuthTag(Buffer.from(stored.tag,'base64'));const raw=gunzipSync(Buffer.concat([cipher.update(Buffer.from(stored.ciphertext,'base64')),cipher.final()]),{maxOutputLength:3_200_000});return JSON.parse(raw.toString('utf8'))}catch{throw Object.assign(Error('Não foi possível abrir a cópia protegida. Confira o segredo do servidor.'),{status:409})}
+ try{const cipher=createDecipheriv('aes-256-gcm',backupKey(env,d),Buffer.from(stored.iv,'base64'));cipher.setAAD(Buffer.from(requestCompany()+'|'+d));cipher.setAuthTag(Buffer.from(stored.tag,'base64'));const raw=gunzipSync(Buffer.concat([cipher.update(Buffer.from(stored.ciphertext,'base64')),cipher.final()]),{maxOutputLength:3_200_000});const snapshot=JSON.parse(raw.toString('utf8'));if(snapshot?.schema!=='sst-conecta-operacional-v1'||!Number.isFinite(Date.parse(snapshot.createdAt))||day(Date.parse(snapshot.createdAt))!==d||!snapshot.records||Object.keys(snapshot.records).length!==BACKUP_GROUPS.length||!BACKUP_GROUPS.every(g=>Array.isArray(snapshot.records[g])))throw Error('Formato inválido');return snapshot}catch{throw Object.assign(Error('Não foi possível abrir a cópia protegida. Confira o segredo do servidor.'),{status:409})}
 }

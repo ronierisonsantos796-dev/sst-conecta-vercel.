@@ -1,7 +1,13 @@
 // Web Push standards: RFC 8291 (aes128gcm), RFC 8292 (VAPID).
-import {generateKeyPairSync,createPrivateKey,sign,createECDH,randomBytes,createHmac,createCipheriv} from 'node:crypto';
+import {createHash,generateKeyPairSync,createPrivateKey,sign,createECDH,randomBytes,createHmac,createCipheriv} from 'node:crypto';
 import {ownerHash} from './followups.mjs';
 export const PUSH_OPERATIONS=['push-key','push-subscribe','push-unsubscribe'];
+export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-unsubscribe'];
+const ROLES=['Colaborador','Profissional de SST','RH','CEO'];
+export function communicationActor(b){
+ if(!ROLES.includes(b.role)||typeof b.actorToken!=='string'||!/^[a-f0-9]{64}$/.test(b.actorToken))throw fail('Identificador do perfil inválido.');
+ return createHash('sha256').update('direct:'+b.role+':'+b.actorToken).digest('hex');
+}
 const KEYS='webpush-keys-v1',SUBS='webpush-subs-v1';
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const b64=x=>Buffer.from(x).toString('base64url');
@@ -53,6 +59,33 @@ export async function processPush(store,b,clock=Date.now){
  }
  throw fail('Operação inválida.');
 }
+// Registration is scoped to the authenticated profile and tenant. One profile
+// per browser subscription; re-registration replaces its previous destination.
+export async function processCommunicationPush(store,b,clock=Date.now){
+ const direct=communicationActor(b),match=x=>x.role===b.role&&x.direct===direct;
+ if(b.operation==='comm-push-key')return{publicKey:(await keys(store)).publicKey};
+ if(b.operation==='comm-push-subscribe'){
+  const sub=cleanSubscription(b.subscription);
+  const owner=b.role==='Colaborador'?ownerHash(b.followToken):null;
+  if(b.role==='Colaborador'&&!owner)throw fail('Identificador de retorno inválido.');
+  await update(store,SUBS,old=>{
+   const rows=(old?.rows||[]).filter(x=>x.endpoint!==sub.endpoint&&x.updated>clock()-180*86400000);
+   if(rows.length>=1000)throw fail('Limite de dispositivos cadastrados atingido.',413);
+   return{rows:[...rows,{...sub,role:b.role,direct,...(owner?{owner}:{}),updated:clock()}]};
+  });
+  return{enabled:true};
+ }
+ if(!safePushEndpoint(b.endpoint))throw fail('Assinatura inválida.');
+ if(b.operation==='comm-push-status'){
+  const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
+  return{enabled:rows.some(x=>x.endpoint===b.endpoint&&match(x))};
+ }
+ if(b.operation==='comm-push-unsubscribe'){
+  await update(store,SUBS,old=>({rows:(old?.rows||[]).filter(x=>!(x.endpoint===b.endpoint&&match(x)))}));
+  return{enabled:false};
+ }
+ throw fail('Operação inválida.');
+}
 function authorization(endpoint,k,now){
  const aud=new URL(endpoint).origin,head=b64(JSON.stringify({typ:'JWT',alg:'ES256'}));
  const payload=b64(JSON.stringify({aud,exp:Math.floor(now/1000)+3600,sub:'https://sst-conecta-vercel.vercel.app'}));
@@ -68,18 +101,36 @@ export function encryptPush(subscription,message){
  const rs=Buffer.alloc(4);rs.writeUInt32BE(4096);
  return Buffer.concat([salt,rs,Buffer.from([pub.length]),pub,record]);
 }
-export async function sendFollowPush(store,owner,clock=Date.now,fetcher=globalThis.fetch){
- if(!owner)return{accepted:0,attempted:0};
- const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
- const targets=rows.filter(x=>x.owner===owner&&safePushEndpoint(x.endpoint)).slice(-5);
+async function deliverPush(store,targets,type,clock,fetcher){
  if(!targets.length)return{accepted:0,attempted:0};
  const k=await keys(store),expired=[];
  const result=await Promise.all(targets.map(async sub=>{
-  try{const response=await fetcher(sub.endpoint,{method:'POST',redirect:'error',headers:{Authorization:authorization(sub.endpoint,k,clock()),TTL:'86400',Urgency:'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:encryptPush(sub,'{"type":"followup"}'),signal:AbortSignal.timeout(6000)});
-   if(response.status===404||response.status===410)expired.push(sub.endpoint);
+  try{
+   const response=await fetcher(sub.endpoint,{method:'POST',redirect:'error',headers:{Authorization:authorization(sub.endpoint,k,clock()),TTL:type==='call'?'45':'86400',Urgency:type==='call'?'high':'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:encryptPush(sub,JSON.stringify({type})),signal:AbortSignal.timeout(5000)});
+   if(response.status===404||response.status===410)expired.push(sub);
    return response.ok;
   }catch{return false}
  }));
- if(expired.length)try{await update(store,SUBS,old=>({rows:(old?.rows||[]).filter(x=>!expired.includes(x.endpoint)||x.owner!==owner)}))}catch{}
+ // Remove only the exact expired registration, not a newly registered profile.
+ if(expired.length)try{await update(store,SUBS,old=>({rows:(old?.rows||[]).filter(x=>!expired.some(e=>e.endpoint===x.endpoint&&e.direct===x.direct&&e.owner===x.owner&&e.updated===x.updated))}))}catch{}
  return{accepted:result.filter(Boolean).length,attempted:targets.length};
+}
+export async function sendFollowPush(store,owner,clock=Date.now,fetcher=globalThis.fetch){
+ if(!owner)return{accepted:0,attempted:0};
+ const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
+ return deliverPush(store,rows.filter(x=>x.owner===owner&&safePushEndpoint(x.endpoint)).slice(-5),'followup',clock,fetcher);
+}
+// Called only after a successful new message/call commit. Recipient is derived
+// from the stored conversation/operation, never from a supplied destination.
+// No message content, caller identity or confidential details leave the server.
+export async function sendCommunicationPush(store,{type,targetRole,targetDirect,excludeDirect},clock=Date.now,fetcher=globalThis.fetch){
+ if(!['message','call'].includes(type)||(!targetDirect&&!ROLES.includes(targetRole)))return{accepted:0,attempted:0};
+ const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
+ const targets=rows.filter(x=>x.direct&&(!targetRole||x.role===targetRole)&&(!targetDirect||x.direct===targetDirect)&&x.direct!==excludeDirect&&safePushEndpoint(x.endpoint)).slice(-100);
+ // Bounded fanout per request; batches avoid opening 1000 connections at once.
+ let accepted=0,attempted=0;
+ for(let i=0;i<targets.length;i+=100){
+  const r=await deliverPush(store,targets.slice(i,i+100),type,clock,fetcher);accepted+=r.accepted;attempted+=r.attempted;
+ }
+ return{accepted,attempted};
 }

@@ -10,7 +10,7 @@ const ALL=[...GROUPS,'history'],general=r=>r==='CEO'||r==='Profissional de SST';
 export const empty=()=>Object.fromEntries(ALL.map(g=>[g,[]]));
 const norm=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 export function visible(data,role){
- if(role==='CEO')return {...empty(),confidential:data.confidential,company:Array.isArray(data.company)?data.company:[],metrics:reportMetrics(data,new Date(),'strategic')};
+ if(role==='CEO')return {...empty(),company:Array.isArray(data.company)?data.company:[],metrics:reportMetrics(data,new Date(),'strategic')};
  if(role==='Profissional de SST')return {...Object.fromEntries(ALL.map(g=>[g,Array.isArray(data[g])?data[g]:[]])),epis:[],audit:Array.isArray(data._audit)?data._audit:[],history:(data.history||[]).filter(h=>h.group!=='epis'),followups:managerFollowups(data,role)};
  const allowed=role==='RH'?['wellbeing','psych','surveys','confidential']:[];
  return {...Object.fromEntries(ALL.map(g=>[g,g==='company'?(Array.isArray(data.company)?data.company:[]):allowed.includes(g)?data[g]:[]])),...(role==='RH'?{followups:managerFollowups(data,role)}:{})};
@@ -319,10 +319,15 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
    const store=getStore({name:'sst-conecta-v6',consistency:'strong'}),key='registros-v6';
    const identity=individualIdentity(b.role,b.code,env,clock());
    if(identity&&b.role==='Colaborador')b.followToken=individualFollowToken(identity,env);
-   if(['backup-list','backup-read','backup-now'].includes(b.operation)){
+   if(['backup-list','backup-read','backup-now','backup-verify'].includes(b.operation)){
     if(b.role!=='Profissional de SST'||!identity)throw fail('Entre com conta individual SST para acessar cópias automáticas.',403);
     if(b.operation==='backup-list')return json(200,{dates:await listOperational(store,clock())});
     if(b.operation==='backup-read')return json(200,{snapshot:await readOperational(store,env,b.date,clock())});
+    if(b.operation==='backup-verify'){
+     const snapshot=await readOperational(store,env,b.date,clock());
+     const counts=Object.fromEntries(Object.entries(snapshot.records).map(([group,items])=>[group,items.length]));
+     return json(200,{verified:true,createdAt:snapshot.createdAt,counts,total:Object.values(counts).reduce((sum,n)=>sum+n,0)});
+    }
     const current=await store.getWithMetadata(key);if(!await captureOperational(store,normalizeState(current?.data||empty()),env,clock()))throw fail('Cópia não disponível: limite de tamanho ou armazenamento.',503);
     return json(200,{dates:await listOperational(store,clock())});
    }
@@ -365,7 +370,7 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
    if(b.operation==='follow-read'){if(b.role!=='Colaborador')return json(403,{error:'Área exclusiva do colaborador.'});if(!ownerHash(b.followToken))return json(400,{error:'Identificador de acompanhamento inválido.'});if(typeof store.getRevision==='function'&&b.knownFollowRevision){const rev=await store.getRevision(key)||'empty';if(rev===b.knownFollowRevision)return json(200,{revision:rev,unchanged:true});}const state=await store.getWithMetadata(key);return json(200,{items:ownFollowups(state?.data||empty(),b),revision:state?.etag||'empty'});}
    if(b.operation==='read'){
     // Polling does not download the database (including photos) if its revision is unchanged.
-    if(typeof store.getRevision==='function'&&typeof b.knownRevision==='string'&&/^(empty|[0-9a-f-]{36})$/.test(b.knownRevision)){
+    if(b.requestSession!==true&&typeof store.getRevision==='function'&&typeof b.knownRevision==='string'&&/^(empty|[0-9a-f-]{36})$/.test(b.knownRevision)){
      const revision=await store.getRevision(key)||'empty';
      if(revision===b.knownRevision)return json(200,{unchanged:true,revision});
     }
@@ -375,7 +380,8 @@ export function handlerWithStore(getStore,env=process.env,clock=()=>Date.now()){
    }
    if(b.proofUpload&&b.operation!=='record-change')throw fail('Comprovante inválido.');
    if(!['commit','confidential-submit','confidential-undo','record-change','record-delete','record-undo',...FOLLOW_WRITES].includes(b.operation))return json(400,{error:'Operação inválida.'});
-   for(let tries=0;tries<5;tries++){
+   for(let tries=0;tries<10;tries++){
+    if(tries)await new Promise(resolve=>setTimeout(resolve,20+Math.floor(Math.random()*Math.min(400,25*2**tries))));
     const state=await store.getWithMetadata(key,{type:'json',consistency:'strong'}),original=normalizeState(state?.data||empty()),now=clock();
     if(Array.isArray(original._recordUndo))original._recordUndo=activeRecordGrants(original,now);
     let result;
