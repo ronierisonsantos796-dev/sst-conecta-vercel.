@@ -120,7 +120,7 @@ export async function processSocial(store,b,clock=Date.now){
   const online=await presence(store,b,now);
   const messages=(wantsRoom||(wantsInbox&&b.role==='Colaborador'))?await room(store,b,actor,now):[];
   const seen=wantsInbox&&b.role==='Colaborador'?await generalRead(store,actor):new Set();
-  const inbox=wantsInbox?{general:b.role==='Colaborador'?messages.filter(m=>!m.mine&&!seen.has(m.id)).map(m=>({id:m.id,at:m.at})):[],direct:await directInbox(store,b,clock)}:undefined;
+  const inbox=wantsInbox?{general:b.role==='Colaborador'?messages.filter(m=>!m.mine&&!seen.has(m.id)).map((m,i,a)=>({id:m.id,at:m.at,...(i>=a.length-3?{sender:m.name,preview:Array.from(m.text||'').slice(0,140).join('')}: {})})):[],direct:await directInbox(store,b,clock)}:undefined;
   return {online,now,...(wantsRoom?{messages}:{}),...(wantsInbox?{inbox}:{})};
  }
  // Processa a mensagem em CAS, independentemente da presença.
@@ -130,7 +130,7 @@ export async function processSocial(store,b,clock=Date.now){
 
 export function socialHandler(getStore,env=process.env,clock=Date.now){
  return async req=>{
-  if(req.method==='GET')return json(200,{service:'SST Conecta · comunicação'});
+  if(req.method==='GET')return json(200,{service:'SST Conecta · comunicação',pushRevision:'mobile-preview-test-2027-01-02'});
   if(req.method!=='POST')return json(405,{error:'Método não permitido.'});
   if(!codesConfigured(env))return json(503,{error:'PINs da demonstração não configurados no servidor.'});
   let b;

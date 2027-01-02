@@ -2,7 +2,7 @@
 import {createHash,generateKeyPairSync,createPrivateKey,sign,createECDH,randomBytes,createHmac,createCipheriv} from 'node:crypto';
 import {ownerHash} from './followups.mjs';
 export const PUSH_OPERATIONS=['push-key','push-subscribe','push-unsubscribe'];
-export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-preview','comm-push-unsubscribe'];
+export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-preview','comm-push-test','comm-push-unsubscribe'];
 const ROLES=['Colaborador','Profissional de SST','RH','CEO'];
 export function communicationActor(b){
  if(!ROLES.includes(b.role)||typeof b.actorToken!=='string'||!/^[a-f0-9]{64}$/.test(b.actorToken))throw fail('Identificador do perfil inválido.');
@@ -80,12 +80,24 @@ export async function processCommunicationPush(store,b,clock=Date.now){
  if(b.operation==='comm-push-status'){
   const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
   const row=rows.find(x=>x.endpoint===b.endpoint&&match(x));
-  return{enabled:!!row,preview:row?.preview===true,previewSupported:true};
+  return{enabled:!!row,preview:row?.preview===true,previewSupported:true,testSupported:true};
  }
  if(b.operation==='comm-push-preview'){
   if(typeof b.preview!=='boolean')throw fail('Preferência inválida.');
   await update(store,SUBS,old=>{const rows=old?.rows||[];if(!rows.some(x=>x.endpoint===b.endpoint&&match(x)))throw fail('Ative as notificações neste aparelho.',404);return{rows:rows.map(x=>x.endpoint===b.endpoint&&match(x)?{...x,preview:b.preview}:x)}});
   return{enabled:true,preview:b.preview,previewSupported:true};
+ }
+ if(b.operation==='comm-push-test'){
+  const now=clock();
+  const state=await update(store,SUBS,old=>{
+   const rows=old?.rows||[],row=rows.find(x=>x.endpoint===b.endpoint&&match(x));
+   if(!row)throw fail('Ative novamente as notificações neste aparelho.',404);
+   if(Number.isFinite(row.lastTest)&&now-row.lastTest<15000)throw fail('Aguarde 15 segundos para testar novamente.',429);
+   return{rows:rows.map(x=>x.endpoint===b.endpoint&&match(x)?{...x,lastTest:now}:x)};
+  });
+  const target=state.rows.find(x=>x.endpoint===b.endpoint&&match(x));
+  const result=await deliverPush(store,[target],'test',clock,globalThis.fetch);
+  return{accepted:result.accepted===1};
  }
  if(b.operation==='comm-push-unsubscribe'){
   await update(store,SUBS,old=>({rows:(old?.rows||[]).filter(x=>!(x.endpoint===b.endpoint&&match(x)))}));
@@ -121,7 +133,7 @@ async function deliverPush(store,targets,type,clock,fetcher,preview){
  const k=await keys(store),expired=[];
  const result=await Promise.all(targets.map(async sub=>{
   try{
-   const response=await fetcher(sub.endpoint,{method:'POST',redirect:'error',headers:{Authorization:authorization(sub.endpoint,k,clock()),TTL:type==='call'?'45':'86400',Urgency:type==='call'?'high':'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:encryptPush(sub,JSON.stringify(pushPayload(type,sub,preview))),signal:AbortSignal.timeout(5000)});
+   const response=await fetcher(sub.endpoint,{method:'POST',redirect:'error',headers:{Authorization:authorization(sub.endpoint,k,clock()),TTL:type==='call'?'45':type==='test'?'120':'86400',Urgency:['call','message','test'].includes(type)?'high':'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:encryptPush(sub,JSON.stringify(pushPayload(type,sub,preview))),signal:AbortSignal.timeout(5000)});
    if(response.status===404||response.status===410)expired.push(sub);
    return response.ok;
   }catch{return false}

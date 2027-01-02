@@ -199,6 +199,6 @@ export async function directInbox(store,b,clock=Date.now){
   const p=personal(t,hash);if(p.hidden||p.archived)return [];
   const seen=readState(t,b,hash);
   return [{id:t.id,name:isSST(b)?t.name:'Equipe de SST',role:isSST(b)?t.role:'Profissional de SST',
-   entries:p.messages.filter(m=>incoming(b,m)&&(m.seq>seen.through||m.id===seen.forced)).map(m=>({id:m.id,at:m.at,seq:m.seq,...(m.id===seen.forced?{forceUnread:true}:{})}))}];
+   entries:p.messages.filter(m=>incoming(b,m)&&(m.seq>seen.through||m.id===seen.forced)).map((m,i,a)=>({id:m.id,at:m.at,seq:m.seq,...(i>=a.length-3?{sender:m.name,preview:Array.from(m.text||'').slice(0,140).join('')||(m.attachment?(m.attachment.audio?'Mensagem de voz':'Arquivo anexado'):'Nova mensagem')}:{}),...(m.id===seen.forced?{forceUnread:true}:{})}))}];
  }).filter(t=>t.entries.length);
 }
