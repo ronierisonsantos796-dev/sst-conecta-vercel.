@@ -122,10 +122,22 @@ export function encryptPush(subscription,message){
 }
 // Only include a short preview of a committed message or incoming call on an opted-in device.
 function clipped(value,max){const chars=Array.from(String(value||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim());return chars.length>max?chars.slice(0,max-1).join('')+'…':chars.join('')}
+const validNoticeId=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{12,80}$/.test(x);
 function pushPayload(type,sub,preview){
  const payload={type};
- if(type==='message'&&sub.preview===true&&preview){const sender=clipped(preview.name,40),body=clipped(preview.text,180)||(preview.attachment==='audio'?'Mensagem de voz':preview.attachment==='file'?'Arquivo anexado':'Nova mensagem');if(sender)Object.assign(payload,{sender,body})}
- if(type==='call'&&sub.preview===true&&preview){const sender=clipped(preview.name,40);if(sender)Object.assign(payload,{sender,callKind:'voice'})}
+ // Navigation contains only validated opaque IDs; message content and profile
+ // information are sent only to recipients that enabled previews.
+ if(type==='message'&&preview?.scope==='direct'&&validNoticeId(preview.threadId))Object.assign(payload,{scope:'direct',threadId:preview.threadId,group:preview.threadId});
+ if(type==='message'&&preview?.scope==='general'&&validNoticeId(preview.group))Object.assign(payload,{scope:'general',group:preview.group});
+ if(type==='call'&&validNoticeId(preview?.callId))Object.assign(payload,{callId:preview.callId});
+ if((type==='call'||type==='message')&&Number.isFinite(preview?.at))payload.at=preview.at;
+ if(sub.preview===true&&preview&&(type==='message'||type==='call')){
+  const sender=clipped(preview.name,40);if(sender)payload.sender=sender;
+  if(ROLES.includes(preview.role))payload.senderRole=preview.role;
+  if(/^p[1-9]$/.test(preview.avatar||''))payload.avatar=preview.avatar;
+  if(type==='message'&&sender)payload.body=clipped(preview.text,180)||(preview.attachment==='audio'?'Mensagem de voz':preview.attachment==='file'?'Arquivo anexado':'Nova mensagem');
+  if(type==='call'&&sender)payload.callKind='voice';
+ }
  return payload;
 }
 async function deliverPush(store,targets,type,clock,fetcher,preview){

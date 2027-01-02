@@ -186,7 +186,7 @@ export async function processDirect(store,b,clock=Date.now){
   }
   if(Buffer.byteLength(JSON.stringify(threads))>2_000_000)throw fail('Limite de armazenamento das conversas atingido. Não foi possível salvar a nova mensagem.',413);
   const result=await store.setJSON(KEY,{threads},s?{onlyIfMatch:s.etag}:{onlyIfNew:true});
-  if(result.modified){if(sending)try{await sendCommunicationPush(store,{type:'message',preview:{name,text,attachment:attachment?(attachment.audio?'audio':'file'):null},...(isSST(b)?{targetDirect:t.owner}:{targetRole:'Profissional de SST'})},clock)}catch{}if(removedAttachment&&typeof store.removeJSON==='function'){try{await deleteDmAttachment(store,removedAttachment)}catch{}}return view(threads,b,hash,result.etag);}
+  if(result.modified){if(sending)try{await sendCommunicationPush(store,{type:'message',preview:{name,text,avatar,role:b.role,scope:'direct',threadId:t.id,at:now,attachment:attachment?(attachment.audio?'audio':'file'):null},...(isSST(b)?{targetDirect:t.owner}:{targetRole:'Profissional de SST'})},clock)}catch{}if(removedAttachment&&typeof store.removeJSON==='function'){try{await deleteDmAttachment(store,removedAttachment)}catch{}}return view(threads,b,hash,result.etag);}
  }
  throw fail('Muitas mensagens simultâneas. Tente novamente.',409);
 }
@@ -199,6 +199,6 @@ export async function directInbox(store,b,clock=Date.now){
   const p=personal(t,hash);if(p.hidden||p.archived)return [];
   const seen=readState(t,b,hash);
   return [{id:t.id,name:isSST(b)?t.name:'Equipe de SST',role:isSST(b)?t.role:'Profissional de SST',
-   entries:p.messages.filter(m=>incoming(b,m)&&(m.seq>seen.through||m.id===seen.forced)).map((m,i,a)=>({id:m.id,at:m.at,seq:m.seq,...(i>=a.length-3?{sender:m.name,preview:Array.from(m.text||'').slice(0,140).join('')||(m.attachment?(m.attachment.audio?'Mensagem de voz':'Arquivo anexado'):'Nova mensagem')}:{}),...(m.id===seen.forced?{forceUnread:true}:{})}))}];
+   entries:p.messages.filter(m=>incoming(b,m)&&(m.seq>seen.through||m.id===seen.forced)).map((m,i,a)=>({id:m.id,at:m.at,seq:m.seq,...(i>=a.length-3?{sender:m.name,senderRole:m.role,avatar:m.avatar,preview:Array.from(m.text||'').slice(0,140).join('')||(m.attachment?(m.attachment.audio?'Mensagem de voz':'Arquivo anexado'):'Nova mensagem')}:{}),...(m.id===seen.forced?{forceUnread:true}:{})}))}];
  }).filter(t=>t.entries.length);
 }

@@ -1,4 +1,5 @@
 import {sendCommunicationPush} from './webpush.mjs';
+import {validAvatar} from './communication-media.mjs';
 import {createHash,createHmac} from 'node:crypto';
 export const CALL_OPERATIONS=['call-config','call-sync','call-start','call-claim','call-answer','call-reject','call-end'];
 const KEY='voice-calls-v1',RING=65000,HEARTBEAT=45000,MAX_DURATION=20*60000;
@@ -26,7 +27,7 @@ function cleanup(rows,now){
 function view(rows,b,hash,now){
  const mine=rows.filter(c=>isSST(b)?c.sst===hash:c.caller===hash);
  const c=mine.find(live)||mine.find(c=>c.id===b.id)||mine.at(-1);
- return {now,incoming:isSST(b)?rows.filter(c=>c.status==='ringing').map(c=>({id:c.id,name:c.name,created:c.created})):[],
+ return {now,incoming:isSST(b)?rows.filter(c=>c.status==='ringing').map(c=>({id:c.id,name:c.name,avatar:c.avatar||'initial',created:c.created})):[],
  call:c?{id:c.id,name:c.name,status:c.status,created:c.created,...(isSST(b)&&c.offer?{offer:c.offer}:{}),...(!isSST(b)&&c.answer?{answer:c.answer}:{})}:null};
 }
 export function iceConfig(hash,now,env){
@@ -43,8 +44,8 @@ export async function processCalls(store,b,clock=Date.now,env=process.env){
  if(op==='call-config')return iceConfig(hash,now,env);
  if(op!=='call-sync'&&!validId(b.id))throw fail('Identificador da ligação inválido.');
  if(op==='call-start'&&sst||['call-claim','call-answer','call-reject'].includes(op)&&!sst)throw fail('Operação não autorizada para este perfil.',403);
- let offer,answer,name;
- if(op==='call-start'){offer=description(b.offer,'offer');name=String(b.name||'Colaborador').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,40)||'Colaborador'}
+ let offer,answer,name,avatar;
+ if(op==='call-start'){offer=description(b.offer,'offer');name=String(b.name||'Colaborador').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,40)||'Colaborador';avatar=validAvatar(b.avatar,b)?b.avatar:'initial'}
  if(op==='call-answer')answer=description(b.answer,'answer');
  for(let i=0;i<7;i++){
   const state=await store.getWithMetadata(KEY),raw=Array.isArray(state?.data?.calls)?state.data.calls:[];
@@ -59,7 +60,7 @@ export async function processCalls(store,b,clock=Date.now,env=process.env){
     if(rows.some(x=>live(x)&&x.caller===hash))throw fail('Já existe uma ligação em andamento.',409);
     if(rows.some(x=>x.caller===hash&&now-x.created<4000))throw fail('Aguarde um instante antes de ligar novamente.',429);
     if(rows.filter(live).length>=20||rows.length>=100)throw fail('Equipe ocupada. Tente novamente ou use o chat.',429);
-    rows.push({id:b.id,caller:hash,name,status:'ringing',created:now,callerSeen:now,offer}); 
+    rows.push({id:b.id,caller:hash,name,avatar,status:'ringing',created:now,callerSeen:now,offer}); 
    }
   }else{
    if(!c)throw fail('Ligação não está mais disponível.',404);
@@ -83,7 +84,7 @@ export async function processCalls(store,b,clock=Date.now,env=process.env){
   }
   if(JSON.stringify(rows)===before)return view(rows,b,hash,now);
   const saved=await store.setJSON(KEY,{calls:rows},{...(state?{onlyIfMatch:state.etag}:{onlyIfNew:true}),ttlSeconds:150});
-  if(saved.modified){if(op==='call-start'&&!c)try{await sendCommunicationPush(store,{type:'call',targetRole:'Profissional de SST',preview:{name}},clock)}catch{}return view(rows,b,hash,now);}
+  if(saved.modified){if(op==='call-start'&&!c)try{await sendCommunicationPush(store,{type:'call',targetRole:'Profissional de SST',preview:{name,avatar,role:b.role,callId:b.id,at:now}},clock)}catch{}return view(rows,b,hash,now);}
  }
  throw fail('Muitas ligações simultâneas. Tente novamente.',409);
 }
