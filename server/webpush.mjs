@@ -108,11 +108,12 @@ export function encryptPush(subscription,message){
  const rs=Buffer.alloc(4);rs.writeUInt32BE(4096);
  return Buffer.concat([salt,rs,Buffer.from([pub.length]),pub,record]);
 }
-// Only include a short preview from a committed chat message on an opted-in device.
+// Only include a short preview of a committed message or incoming call on an opted-in device.
 function clipped(value,max){const chars=Array.from(String(value||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim());return chars.length>max?chars.slice(0,max-1).join('')+'…':chars.join('')}
 function pushPayload(type,sub,preview){
  const payload={type};
  if(type==='message'&&sub.preview===true&&preview){const sender=clipped(preview.name,40),body=clipped(preview.text,180)||(preview.attachment==='audio'?'Mensagem de voz':preview.attachment==='file'?'Arquivo anexado':'Nova mensagem');if(sender)Object.assign(payload,{sender,body})}
+ if(type==='call'&&sub.preview===true&&preview){const sender=clipped(preview.name,40);if(sender)Object.assign(payload,{sender,callKind:'voice'})}
  return payload;
 }
 async function deliverPush(store,targets,type,clock,fetcher,preview){
@@ -136,7 +137,7 @@ export async function sendFollowPush(store,owner,clock=Date.now,fetcher=globalTh
 }
 // Called only after a successful new message/call commit. Recipient is derived
 // from the stored conversation/operation, never from a supplied destination.
-// Confidential reports and calls stay generic; chat previews require device opt-in.
+// Confidential reports stay generic; chat and caller previews require device opt-in.
 export async function sendCommunicationPush(store,{type,targetRole,targetDirect,excludeDirect,preview},clock=Date.now,fetcher=globalThis.fetch){
  if(!['message','call'].includes(type)||(!targetDirect&&!ROLES.includes(targetRole)))return{accepted:0,attempted:0};
  const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
