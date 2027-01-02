@@ -186,7 +186,7 @@ export async function processDirect(store,b,clock=Date.now){
   }
   if(Buffer.byteLength(JSON.stringify(threads))>2_000_000)throw fail('Limite de armazenamento das conversas atingido. Não foi possível salvar a nova mensagem.',413);
   const result=await store.setJSON(KEY,{threads},s?{onlyIfMatch:s.etag}:{onlyIfNew:true});
-  if(result.modified){if(sending)try{await sendCommunicationPush(store,{type:'message',preview:{name,text,avatar,role:b.role,scope:'direct',threadId:t.id,at:now,attachment:attachment?(attachment.audio?'audio':'file'):null},...(isSST(b)?{targetDirect:t.owner}:{targetRole:'Profissional de SST'})},clock)}catch{}if(removedAttachment&&typeof store.removeJSON==='function'){try{await deleteDmAttachment(store,removedAttachment)}catch{}}return view(threads,b,hash,result.etag);}
+  if(result.modified){if(sending)try{await sendCommunicationPush(store,{type:'message',preview:{name,text,avatar,role:b.role,scope:'direct',threadId:t.id,eventId:b.id,at:now,attachment:attachment?(attachment.audio?'audio':'file'):null},...(isSST(b)?{targetDirect:t.owner}:{targetRole:'Profissional de SST'})},clock)}catch{}if(removedAttachment&&typeof store.removeJSON==='function'){try{await deleteDmAttachment(store,removedAttachment)}catch{}}return view(threads,b,hash,result.etag);}
  }
  throw fail('Muitas mensagens simultâneas. Tente novamente.',409);
 }

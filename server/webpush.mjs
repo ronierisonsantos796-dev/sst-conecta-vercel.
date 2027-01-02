@@ -2,7 +2,7 @@
 import {createHash,generateKeyPairSync,createPrivateKey,sign,createECDH,randomBytes,createHmac,createCipheriv} from 'node:crypto';
 import {ownerHash} from './followups.mjs';
 export const PUSH_OPERATIONS=['push-key','push-subscribe','push-unsubscribe'];
-export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-preview','comm-push-test','comm-push-unsubscribe'];
+export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-preview','comm-push-quiet','comm-push-test','comm-push-unsubscribe'];
 const ROLES=['Colaborador','Profissional de SST','RH','CEO'];
 export function communicationActor(b){
  if(!ROLES.includes(b.role)||typeof b.actorToken!=='string'||!/^[a-f0-9]{64}$/.test(b.actorToken))throw fail('Identificador do perfil inválido.');
@@ -72,7 +72,7 @@ export async function processCommunicationPush(store,b,clock=Date.now){
    const rows=(old?.rows||[]).filter(x=>x.endpoint!==sub.endpoint&&x.updated>clock()-180*86400000);
    if(rows.length>=1000)throw fail('Limite de dispositivos cadastrados atingido.',413);
    const previous=(old?.rows||[]).find(x=>x.endpoint===sub.endpoint&&match(x));
-   return{rows:[...rows,{...sub,role:b.role,direct,...(owner?{owner}:{}),preview:previous?.preview===true,updated:clock()}]};
+   return{rows:[...rows,{...sub,role:b.role,direct,...(owner?{owner}:{}),preview:previous?.preview===true,quietUntil:Number.isFinite(previous?.quietUntil)?previous.quietUntil:0,updated:clock()}]};
   });
   return{enabled:true};
  }
@@ -80,12 +80,18 @@ export async function processCommunicationPush(store,b,clock=Date.now){
  if(b.operation==='comm-push-status'){
   const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
   const row=rows.find(x=>x.endpoint===b.endpoint&&match(x));
-  return{enabled:!!row,preview:row?.preview===true,previewSupported:true,testSupported:true};
+  return{enabled:!!row,preview:row?.preview===true,previewSupported:true,testSupported:true,quietSupported:true,quietUntil:Number.isFinite(row?.quietUntil)&&row.quietUntil>clock()?row.quietUntil:0};
  }
  if(b.operation==='comm-push-preview'){
   if(typeof b.preview!=='boolean')throw fail('Preferência inválida.');
   await update(store,SUBS,old=>{const rows=old?.rows||[];if(!rows.some(x=>x.endpoint===b.endpoint&&match(x)))throw fail('Ative as notificações neste aparelho.',404);return{rows:rows.map(x=>x.endpoint===b.endpoint&&match(x)?{...x,preview:b.preview}:x)}});
   return{enabled:true,preview:b.preview,previewSupported:true};
+ }
+ if(b.operation==='comm-push-quiet'){
+  if(![0,60,480].includes(b.minutes))throw fail('Escolha uma duração válida.');
+  const until=b.minutes?clock()+b.minutes*60000:0;
+  await update(store,SUBS,old=>{const rows=old?.rows||[];if(!rows.some(x=>x.endpoint===b.endpoint&&match(x)))throw fail('Ative as notificações neste aparelho.',404);return{rows:rows.map(x=>x.endpoint===b.endpoint&&match(x)?{...x,quietUntil:until}:x)}});
+  return{enabled:true,quietUntil:until,quietSupported:true};
  }
  if(b.operation==='comm-push-test'){
   const now=clock();
@@ -131,6 +137,8 @@ function pushPayload(type,sub,preview){
  if(type==='message'&&preview?.scope==='general'&&validNoticeId(preview.group))Object.assign(payload,{scope:'general',group:preview.group});
  if(type==='call'&&validNoticeId(preview?.callId))Object.assign(payload,{callId:preview.callId});
  if((type==='call'||type==='message')&&Number.isFinite(preview?.at))payload.at=preview.at;
+ if(type==='message'&&validNoticeId(preview?.eventId))payload.eventId=preview.eventId;
+ if(type==='call'&&validNoticeId(preview?.callId))payload.eventId=preview.callId;
  if(sub.preview===true&&preview&&(type==='message'||type==='call')){
   const sender=clipped(preview.name,40);if(sender)payload.sender=sender;
   if(ROLES.includes(preview.role))payload.senderRole=preview.role;
@@ -165,7 +173,7 @@ export async function sendFollowPush(store,owner,clock=Date.now,fetcher=globalTh
 export async function sendCommunicationPush(store,{type,targetRole,targetDirect,excludeDirect,preview},clock=Date.now,fetcher=globalThis.fetch){
  if(!['message','call'].includes(type)||(!targetDirect&&!ROLES.includes(targetRole)))return{accepted:0,attempted:0};
  const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
- const targets=rows.filter(x=>x.direct&&(!targetRole||x.role===targetRole)&&(!targetDirect||x.direct===targetDirect)&&x.direct!==excludeDirect&&safePushEndpoint(x.endpoint)).slice(-100);
+ const targets=rows.filter(x=>x.direct&&(!targetRole||x.role===targetRole)&&(!targetDirect||x.direct===targetDirect)&&x.direct!==excludeDirect&&(type!=='message'||!(Number.isFinite(x.quietUntil)&&x.quietUntil>clock()))&&safePushEndpoint(x.endpoint)).slice(-100);
  // Bounded fanout per request; batches avoid opening 1000 connections at once.
  let accepted=0,attempted=0;
  for(let i=0;i<targets.length;i+=100){

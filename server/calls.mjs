@@ -2,7 +2,7 @@ import {sendCommunicationPush} from './webpush.mjs';
 import {validAvatar} from './communication-media.mjs';
 import {createHash,createHmac} from 'node:crypto';
 export const CALL_OPERATIONS=['call-config','call-sync','call-start','call-claim','call-answer','call-reject','call-end'];
-const KEY='voice-calls-v1',RING=65000,HEARTBEAT=45000,MAX_DURATION=20*60000;
+const KEY='voice-calls-v1',RING=65000,HEARTBEAT=45000,MAX_DURATION=20*60000,HISTORY_DAYS=7,HISTORY_LIMIT=100;
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const isSST=b=>b.role==='Profissional de SST';
 const live=c=>['ringing','connecting','answered'].includes(c.status);
@@ -16,7 +16,19 @@ export function description(d,type){
  if(!d||d.type!==type||typeof d.sdp!=='string'||d.sdp.length>24000||!d.sdp.startsWith('v=0')||!/(^|\n)m=audio /m.test(d.sdp)||/(^|\n)m=(?!(?:audio|video) )/m.test(d.sdp))throw fail('Sinal de mídia inválido.');
  return {type,sdp:d.sdp};
 }
-function finish(c,status,now){c.status=status;c.finished=now;delete c.offer;delete c.answer}
+function finish(c,status,now){
+ if(['ringing','connecting'].includes(c.status)&&['expired','ended','rejected'].includes(status)){
+  c.missed=status==='rejected'?'rejected':'missed';
+  c.missedAt=status==='expired'&&c.status==='ringing'?Math.min(now,c.created+RING):now;
+ }
+ c.status=status;c.finished=now;delete c.offer;delete c.answer;
+}
+function recentMissed(history,rows,now){
+ const byId=new Map();
+ for(const item of Array.isArray(history)?history:[])if(validId(item.id)&&['missed','rejected'].includes(item.outcome)&&Number.isFinite(item.at)&&item.at>now-HISTORY_DAYS*86400000)byId.set(item.id,item);
+ for(const c of rows)if(c.missed&&Number.isFinite(c.missedAt)&&c.missedAt>now-HISTORY_DAYS*86400000)byId.set(c.id,{id:c.id,caller:c.caller,name:c.name,avatar:c.avatar||'initial',at:c.missedAt,outcome:c.missed});
+ return [...byId.values()].sort((a,b)=>b.at-a.at).slice(0,HISTORY_LIMIT);
+}
 function cleanup(rows,now){
  return rows.filter(c=>!c.finished||c.finished>now-120000).map(c=>{
   if(c.status==='ringing'&&(now-c.created>=RING||now-c.callerSeen>=HEARTBEAT))finish(c,'expired',now);
@@ -24,10 +36,10 @@ function cleanup(rows,now){
   return c;
  });
 }
-function view(rows,b,hash,now){
+function view(rows,b,hash,now,history=[]){
  const mine=rows.filter(c=>isSST(b)?c.sst===hash:c.caller===hash);
  const c=mine.find(live)||mine.find(c=>c.id===b.id)||mine.at(-1);
- return {now,incoming:isSST(b)?rows.filter(c=>c.status==='ringing').map(c=>({id:c.id,name:c.name,avatar:c.avatar||'initial',created:c.created})):[],
+ return {now,history:(isSST(b)?history:history.filter(h=>h.caller===hash)).slice(0,50).map(h=>({id:h.id,name:isSST(b)?h.name:'Equipe de SST',avatar:isSST(b)?h.avatar:'initial',at:h.at,outcome:h.outcome})),incoming:isSST(b)?rows.filter(c=>c.status==='ringing').map(c=>({id:c.id,name:c.name,avatar:c.avatar||'initial',created:c.created})):[],
  call:c?{id:c.id,name:c.name,status:c.status,created:c.created,...(isSST(b)&&c.offer?{offer:c.offer}:{}),...(!isSST(b)&&c.answer?{answer:c.answer}:{})}:null};
 }
 export function iceConfig(hash,now,env){
@@ -82,9 +94,10 @@ export async function processCalls(store,b,clock=Date.now,env=process.env){
     }
    }
   }
-  if(JSON.stringify(rows)===before)return view(rows,b,hash,now);
-  const saved=await store.setJSON(KEY,{calls:rows},{...(state?{onlyIfMatch:state.etag}:{onlyIfNew:true}),ttlSeconds:150});
-  if(saved.modified){if(op==='call-start'&&!c)try{await sendCommunicationPush(store,{type:'call',targetRole:'Profissional de SST',preview:{name,avatar,role:b.role,callId:b.id,at:now}},clock)}catch{}return view(rows,b,hash,now);}
+  const history=recentMissed(state?.data?.history,rows,now);
+  if(JSON.stringify(rows)===before&&JSON.stringify(history)===JSON.stringify(state?.data?.history||[]))return view(rows,b,hash,now,history);
+  const saved=await store.setJSON(KEY,{calls:rows,history},{...(state?{onlyIfMatch:state.etag}:{onlyIfNew:true}),ttlSeconds:(HISTORY_DAYS+1)*86400});
+  if(saved.modified){if(op==='call-start'&&!c)try{await sendCommunicationPush(store,{type:'call',targetRole:'Profissional de SST',preview:{name,avatar,role:b.role,callId:b.id,at:now}},clock)}catch{}return view(rows,b,hash,now,history);}
  }
  throw fail('Muitas ligações simultâneas. Tente novamente.',409);
 }

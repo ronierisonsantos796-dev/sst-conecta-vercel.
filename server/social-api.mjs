@@ -100,7 +100,7 @@ async function changeRoom(store,b,actor,now){
    messages.push(payload);messages=messages.slice(-CHAT_LIMIT);
   }
   const saved=await store.setJSON(CHAT_KEY,{messages},state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-  if(saved.modified){if(b.operation==='social-send')try{await sendCommunicationPush(store,{type:'message',targetRole:'Colaborador',excludeDirect:communicationActor(b),preview:{name:payload.name,text:payload.text,avatar:payload.avatar,role:b.role,scope:'general',group:createHash('sha256').update('notice:'+actor).digest('hex').slice(0,32),at:now}},()=>now)}catch{}return messageView(messages,actor,now);}
+  if(saved.modified){if(b.operation==='social-send')try{await sendCommunicationPush(store,{type:'message',targetRole:'Colaborador',excludeDirect:communicationActor(b),preview:{name:payload.name,text:payload.text,avatar:payload.avatar,role:b.role,scope:'general',eventId:b.id,group:createHash('sha256').update('notice:'+actor).digest('hex').slice(0,32),at:now}},()=>now)}catch{}return messageView(messages,actor,now);}
  }
  throw fail('Mensagens simultâneas. Tente novamente.',409);
 }
@@ -130,7 +130,7 @@ export async function processSocial(store,b,clock=Date.now){
 
 export function socialHandler(getStore,env=process.env,clock=Date.now){
  return async req=>{
-  if(req.method==='GET')return json(200,{service:'SST Conecta · comunicação',pushRevision:'notificacoes-acabamento-2027-01-02'});
+  if(req.method==='GET')return json(200,{service:'SST Conecta · comunicação',pushRevision:'notificacoes-inteligentes-2027-01-02'});
   if(req.method!=='POST')return json(405,{error:'Método não permitido.'});
   if(!codesConfigured(env))return json(503,{error:'PINs da demonstração não configurados no servidor.'});
   let b;
