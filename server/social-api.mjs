@@ -100,7 +100,7 @@ async function changeRoom(store,b,actor,now){
    messages.push(payload);messages=messages.slice(-CHAT_LIMIT);
   }
   const saved=await store.setJSON(CHAT_KEY,{messages},state?{onlyIfMatch:state.etag}:{onlyIfNew:true});
-  if(saved.modified){if(b.operation==='social-send')try{await sendCommunicationPush(store,{type:'message',targetRole:'Colaborador',excludeDirect:communicationActor(b)},()=>now)}catch{}return messageView(messages,actor,now);}
+  if(saved.modified){if(b.operation==='social-send')try{await sendCommunicationPush(store,{type:'message',targetRole:'Colaborador',excludeDirect:communicationActor(b),preview:{name:payload.name,text:payload.text}},()=>now)}catch{}return messageView(messages,actor,now);}
  }
  throw fail('Mensagens simultâneas. Tente novamente.',409);
 }

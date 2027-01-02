@@ -2,7 +2,7 @@
 import {createHash,generateKeyPairSync,createPrivateKey,sign,createECDH,randomBytes,createHmac,createCipheriv} from 'node:crypto';
 import {ownerHash} from './followups.mjs';
 export const PUSH_OPERATIONS=['push-key','push-subscribe','push-unsubscribe'];
-export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-unsubscribe'];
+export const COMM_PUSH_OPERATIONS=['comm-push-key','comm-push-subscribe','comm-push-status','comm-push-preview','comm-push-unsubscribe'];
 const ROLES=['Colaborador','Profissional de SST','RH','CEO'];
 export function communicationActor(b){
  if(!ROLES.includes(b.role)||typeof b.actorToken!=='string'||!/^[a-f0-9]{64}$/.test(b.actorToken))throw fail('Identificador do perfil inválido.');
@@ -71,14 +71,21 @@ export async function processCommunicationPush(store,b,clock=Date.now){
   await update(store,SUBS,old=>{
    const rows=(old?.rows||[]).filter(x=>x.endpoint!==sub.endpoint&&x.updated>clock()-180*86400000);
    if(rows.length>=1000)throw fail('Limite de dispositivos cadastrados atingido.',413);
-   return{rows:[...rows,{...sub,role:b.role,direct,...(owner?{owner}:{}),updated:clock()}]};
+   const previous=(old?.rows||[]).find(x=>x.endpoint===sub.endpoint&&match(x));
+   return{rows:[...rows,{...sub,role:b.role,direct,...(owner?{owner}:{}),preview:previous?.preview===true,updated:clock()}]};
   });
   return{enabled:true};
  }
  if(!safePushEndpoint(b.endpoint))throw fail('Assinatura inválida.');
  if(b.operation==='comm-push-status'){
   const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
-  return{enabled:rows.some(x=>x.endpoint===b.endpoint&&match(x))};
+  const row=rows.find(x=>x.endpoint===b.endpoint&&match(x));
+  return{enabled:!!row,preview:row?.preview===true,previewSupported:true};
+ }
+ if(b.operation==='comm-push-preview'){
+  if(typeof b.preview!=='boolean')throw fail('Preferência inválida.');
+  await update(store,SUBS,old=>{const rows=old?.rows||[];if(!rows.some(x=>x.endpoint===b.endpoint&&match(x)))throw fail('Ative as notificações neste aparelho.',404);return{rows:rows.map(x=>x.endpoint===b.endpoint&&match(x)?{...x,preview:b.preview}:x)}});
+  return{enabled:true,preview:b.preview,previewSupported:true};
  }
  if(b.operation==='comm-push-unsubscribe'){
   await update(store,SUBS,old=>({rows:(old?.rows||[]).filter(x=>!(x.endpoint===b.endpoint&&match(x)))}));
@@ -101,12 +108,19 @@ export function encryptPush(subscription,message){
  const rs=Buffer.alloc(4);rs.writeUInt32BE(4096);
  return Buffer.concat([salt,rs,Buffer.from([pub.length]),pub,record]);
 }
-async function deliverPush(store,targets,type,clock,fetcher){
+// Only include a short preview from a committed chat message on an opted-in device.
+function clipped(value,max){const chars=Array.from(String(value||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim());return chars.length>max?chars.slice(0,max-1).join('')+'…':chars.join('')}
+function pushPayload(type,sub,preview){
+ const payload={type};
+ if(type==='message'&&sub.preview===true&&preview){const sender=clipped(preview.name,40),body=clipped(preview.text,180)||(preview.attachment==='audio'?'Mensagem de voz':preview.attachment==='file'?'Arquivo anexado':'Nova mensagem');if(sender)Object.assign(payload,{sender,body})}
+ return payload;
+}
+async function deliverPush(store,targets,type,clock,fetcher,preview){
  if(!targets.length)return{accepted:0,attempted:0};
  const k=await keys(store),expired=[];
  const result=await Promise.all(targets.map(async sub=>{
   try{
-   const response=await fetcher(sub.endpoint,{method:'POST',redirect:'error',headers:{Authorization:authorization(sub.endpoint,k,clock()),TTL:type==='call'?'45':'86400',Urgency:type==='call'?'high':'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:encryptPush(sub,JSON.stringify({type})),signal:AbortSignal.timeout(5000)});
+   const response=await fetcher(sub.endpoint,{method:'POST',redirect:'error',headers:{Authorization:authorization(sub.endpoint,k,clock()),TTL:type==='call'?'45':'86400',Urgency:type==='call'?'high':'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:encryptPush(sub,JSON.stringify(pushPayload(type,sub,preview))),signal:AbortSignal.timeout(5000)});
    if(response.status===404||response.status===410)expired.push(sub);
    return response.ok;
   }catch{return false}
@@ -122,15 +136,15 @@ export async function sendFollowPush(store,owner,clock=Date.now,fetcher=globalTh
 }
 // Called only after a successful new message/call commit. Recipient is derived
 // from the stored conversation/operation, never from a supplied destination.
-// No message content, caller identity or confidential details leave the server.
-export async function sendCommunicationPush(store,{type,targetRole,targetDirect,excludeDirect},clock=Date.now,fetcher=globalThis.fetch){
+// Confidential reports and calls stay generic; chat previews require device opt-in.
+export async function sendCommunicationPush(store,{type,targetRole,targetDirect,excludeDirect,preview},clock=Date.now,fetcher=globalThis.fetch){
  if(!['message','call'].includes(type)||(!targetDirect&&!ROLES.includes(targetRole)))return{accepted:0,attempted:0};
  const rows=(await store.getWithMetadata(SUBS))?.data?.rows||[];
  const targets=rows.filter(x=>x.direct&&(!targetRole||x.role===targetRole)&&(!targetDirect||x.direct===targetDirect)&&x.direct!==excludeDirect&&safePushEndpoint(x.endpoint)).slice(-100);
  // Bounded fanout per request; batches avoid opening 1000 connections at once.
  let accepted=0,attempted=0;
  for(let i=0;i<targets.length;i+=100){
-  const r=await deliverPush(store,targets.slice(i,i+100),type,clock,fetcher);accepted+=r.accepted;attempted+=r.attempted;
+  const r=await deliverPush(store,targets.slice(i,i+100),type,clock,fetcher,preview);accepted+=r.accepted;attempted+=r.attempted;
  }
  return{accepted,attempted};
 }
